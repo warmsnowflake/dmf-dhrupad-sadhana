@@ -1,17 +1,29 @@
 {
   "expo": {
-    "name": "deva-vani-sadhana",
-    "slug": "deva-vani-sadhana",
+    "name": "DMF Dhrupad Sadhana",
+    "slug": "dmf-dhrupad-sadhana",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dhrupadmusicfoundation.sadhana",
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"],
+        "NSMicrophoneUsageDescription": "DMF Dhrupad Sadhana uses the microphone to display real-time 22-Shruti pitch accuracy against your Tanpura Sa and record practice clips for Guru Mukund Dev Sahoo."
+      }
     },
     "android": {
+      "package": "com.dhrupadmusicfoundation.sadhana",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.WAKE_LOCK"
+      ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#004A59",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

@@ -1,6 +1,7 @@
 {
-  "name": "deva-vani-sadhana",
+  "name": "dmf-dhrupad-sadhana",
   "version": "1.0.0",
+  "description": "Dhrupad Music Foundation (Mukund Dev) — iOS & Android Jodi Tanpura, Pakhawaj & 22-Shruti Practice App in the Padma Shri Gundecha Brothers Dhrupad tradition",
   "main": "index.ts",
   "dependencies": {
     "expo": "~58.1.3",
@@ -16,7 +17,8 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "verify": "npx tsc --noEmit && node --experimental-strip-types scripts/verify-core.ts"
   },
   "private": true
 }
