@@ -2,79 +2,56 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Mukund Dev • Dhrupad Music Foundation — Naad Sadhana Studio</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    :root {
-      --background: #071D26;
-      --card: #0D2B38;
-      --border: #1B495C;
-      --foreground: #FAF8F2;
-      --muted-foreground: #9CC2CE;
-      --primary: #FCB900;
-      --primary-foreground: #071D26;
-      --success: #00D084;
-      --warning: #FCB900;
-      --error: #CF2E2E;
-    }
-  </style>
+  <meta name="description" content="Dhrupad practice companion for students of Shri Mukund Dev Sahoo (Dhrupad Music Foundation) in the Padma Shri Gundecha Brothers tradition — Dual Stereo Jodi Tanpura, Sa-tuned Pakhawaj, Swar Mandal, and Live 22-Shruti Vocal Pitch Graph." />
+  <meta name="theme-color" content="#004A59" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dhrupad Sadhana" />
+  <meta property="og:title" content="Mukund Dev • DMF Dhrupad Sadhana Studio" />
+  <meta property="og:description" content="Jodi Tanpura, Sa-tuned Pakhawaj, Swar Mandal &amp; 22-Shruti Pitch Visualizer in the Padma Shri Gundecha Brothers Dhrupad tradition." />
+  <meta property="og:image" content="./icon-512.png" />
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
-<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-5 m-0 select-none">
-  <div class="max-w-5xl mx-auto space-y-4">
-    <!-- DMF Branded Header (Mukund Dev | Dhrupad Music Foundation • Est. 2020) -->
-    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3" style="border-top: 3px solid #FCB900;">
-      <div class="flex items-center gap-3 min-w-0">
-        <!-- Official DMF Sun-Moon-Triangle 'Sa' Emblem SVG -->
-        <svg width="52" height="52" viewBox="0 0 100 100" class="shrink-0" aria-label="Dhrupad Music Foundation Emblem">
-          <defs>
-            <radialGradient id="dmfHalo" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#FCB900" stop-opacity="0.95" />
-              <stop offset="68%" stop-color="#3AB0C8" stop-opacity="0.88" />
-              <stop offset="100%" stop-color="#004A59" stop-opacity="1" />
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="50" r="48" fill="url(#dmfHalo)" stroke="#FCB900" stroke-width="2" />
-          <!-- Golden Triangle -->
-          <polygon points="50,17 17,74 83,74" fill="#FCB900" stroke="#CF2E2E" stroke-width="1.8" />
-          <!-- Crimson 'Sa' Corner Vertices -->
-          <polygon points="50,17 43,29 57,29" fill="#CF2E2E" />
-          <polygon points="17,74 24,62 31,74" fill="#CF2E2E" />
-          <polygon points="83,74 69,74 76,62" fill="#CF2E2E" />
-          <!-- Inner Sky Triangle -->
-          <polygon points="50,31 30,65 70,65" fill="#49B6D6" />
-          <!-- Surya & Chandra (Sun & Crescent Moon) -->
-          <circle cx="50" cy="48" r="6.5" fill="#FCB900" stroke="#CF2E2E" stroke-width="1.5" />
-          <path d="M41,55 A10,10 0 0,0 59,55 A11,8 0 0,1 41,55 Z" fill="#FFFFFF" />
-          <text x="50" y="88" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">DMF</text>
-        </svg>
-
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-xs font-bold tracking-wider uppercase" style="color: #CF2E2E;">Dhrupad Music Foundation • Est. 2020</span>
-          </div>
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-[var(--foreground)]">Mukund Dev — Dhrupad Naad Sadhana</h1>
-          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">In the Dhrupad Parampara of Padma Shri Gundecha Brothers • Bhubaneswar</p>
+<body>
+  <div class="app-shell">
+    <!-- DMF Branded Header -->
+    <header class="brand-header">
+      <div class="brand-identity">
+        <img src="./icon-192.png" alt="Dhrupad Music Foundation Emblem" class="brand-logo" />
+        <div>
+          <div class="brand-org">Dhrupad Music Foundation • Bhubaneswar • Est. 2020</div>
+          <h1 class="brand-title">Mukund Dev — Dhrupad Naad Sadhana</h1>
+          <p class="brand-lineage">In the Dhrupad Parampara of Padma Shri Gundecha Brothers</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2 flex-wrap">
-        <button id="btnMasterPlay" onclick="toggleMasterPlay()" class="px-4 py-2 rounded-lg font-semibold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer" style="background-color: #FCB900; color: #071D26;">
+      <div class="transport-actions">
+        <button id="btnMasterPlay" class="btn btn-gold" onclick="toggleMasterPlay()">
           <span id="masterPlayIcon">▶</span>
           <span id="masterPlayLabel">Start Jodi Tanpura</span>
         </button>
-        <button id="btnRecord" onclick="toggleRecording()" class="px-3 py-2 rounded-lg font-medium text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 transition flex items-center gap-1.5 cursor-pointer">
-          <span id="recDot" class="inline-block w-2 h-2 rounded-full" style="background-color: #CF2E2E;"></span>
+        <button id="btnRecord" class="btn" onclick="toggleRecording()">
+          <span id="recDot" class="rec-dot"></span>
           <span id="recLabel">Record Riyaaz</span>
+        </button>
+        <button id="btnInstallApp" class="btn btn-sm" onclick="openInstallModal()">
+          Install on Phone
         </button>
       </div>
     </header>
 
-    <!-- Global Pitch (Sa), Gundecha Brothers Curriculum Raga & Intonation Bar -->
-    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+    <!-- Global Pitch (Sa), Curriculum Raga & Intonation Bar -->
+    <section class="card global-bar" aria-label="Pitch and Raga Configuration">
       <div>
-        <label for="selSa" class="block text-[var(--muted-foreground)] mb-1 font-medium">Adhara Shadja (Reference Sa)</label>
-        <select id="selSa" onchange="onSaChange()" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] px-2.5 py-1.5 text-xs">
+        <label for="selSa" class="field-label">
+          <span>Adhara Shadja (Sa)</span>
+        </label>
+        <select id="selSa" class="select-input" onchange="onSaChange()">
           <option value="98.00">G2 — Low Male Kharaj (98.0 Hz)</option>
           <option value="110.00">A2 — Male Bass (110.0 Hz)</option>
           <option value="123.47">B2 — Male Low (123.5 Hz)</option>
@@ -91,8 +68,10 @@
       </div>
 
       <div>
-        <label for="selRaga" class="block text-[var(--muted-foreground)] mb-1 font-medium">Gundecha Brothers Curriculum Raga</label>
-        <select id="selRaga" onchange="onRagaChange()" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] px-2.5 py-1.5 text-xs">
+        <label for="selRaga" class="field-label">
+          <span>Gundecha Brothers Curriculum Raga</span>
+        </label>
+        <select id="selRaga" class="select-input" onchange="onRagaChange()">
           <option value="bhupali" selected>★ Raga Bhupali (Pa • S R G P D)</option>
           <option value="charukeshi">★ Raga Charukeshi (Pa • S R G M P d n)</option>
           <option value="adana">★ Raga Adana (Pa • S R g M P d n N)</option>
@@ -105,91 +84,100 @@
       </div>
 
       <div>
-        <div class="flex justify-between text-[var(--muted-foreground)] mb-1 font-medium">
-          <label for="rngFine">Fine Shruti Offset</label>
-          <span id="lblFine" class="font-mono tabular-nums text-[var(--foreground)]">0 c • 138.6 Hz</span>
-        </div>
-        <input id="rngFine" type="range" min="-50" max="50" value="0" oninput="onFineChange()" class="w-full accent-[var(--primary)]" />
+        <label for="rngFine" class="field-label">
+          <span>Fine Shruti Offset</span>
+          <span id="lblFine" class="mono">0 c • 138.6 Hz</span>
+        </label>
+        <input id="rngFine" type="range" min="-50" max="50" value="0" oninput="onFineChange()" />
       </div>
 
       <div>
-        <label class="block text-[var(--muted-foreground)] mb-1 font-medium">Shruti Intonation</label>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="btnJI" onclick="setTemperament('JI')" class="py-1.5 px-2 rounded-lg border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-medium text-xs cursor-pointer">22-Shruti (Pure)</button>
-          <button id="btnTET" onclick="setTemperament('TET')" class="py-1.5 px-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] font-medium text-xs cursor-pointer">12-TET (Harm.)</button>
+        <div class="field-label"><span>Shruti Intonation</span></div>
+        <div class="segmented">
+          <button id="btnJI" class="seg-btn active" onclick="setTemperament('JI')">22-Shruti Pure</button>
+          <button id="btnTET" class="seg-btn" onclick="setTemperament('TET')">12-TET Harm.</button>
         </div>
       </div>
     </section>
 
-    <!-- Navigation Tabs -->
-    <nav class="flex gap-1.5 overflow-x-auto whitespace-nowrap border-b border-[var(--border)] pb-2 text-xs">
-      <button id="tab-studio" onclick="switchTab('studio')" class="px-3.5 py-1.5 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">1. Jodi Tanpura &amp; Pakhawaj</button>
-      <button id="tab-shruti" onclick="switchTab('shruti')" class="px-3.5 py-1.5 rounded-lg font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">2. Live 22-Shruti Pitch Graph</button>
-      <button id="tab-riyaaz" onclick="switchTab('riyaaz')" class="px-3.5 py-1.5 rounded-lg font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">3. Gundecha Brothers Dhrupad Sadhana</button>
-    </nav>
+    <!-- Swar Mandal Raga Shruti Reference Strip (iTanpura Pro-style) -->
+    <section class="card swarmandal-strip" aria-label="Swar Mandal Shruti Reference">
+      <div>
+        <span style="font-size:12.5px;font-weight:700;">Swar Mandal (22-Shruti Pluck)</span>
+        <span style="font-size:11.5px;color:var(--text-muted);margin-left:6px;">Tap to check pure Raga Shrutis</span>
+      </div>
+      <div id="swarMandalKeys" class="swarmandal-keys"></div>
+    </section>
 
     <!-- Recorded Clip Banner -->
-    <div id="recordingBox" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <section id="recordingBox" class="card rec-banner hidden">
       <div>
-        <span class="font-semibold text-[var(--foreground)]">Riyaaz Clip Ready for Guru Mukund Dev Sahoo</span>
-        <p class="text-[var(--muted-foreground)]">Review or share your Dhrupad sadhana recording</p>
+        <div style="font-size:13.5px;font-weight:700;">Riyaaz Clip Ready for Guru Mukund Dev Sahoo</div>
+        <div style="font-size:12px;color:var(--text-secondary);">Listen back or save to share via WhatsApp / Drive</div>
       </div>
-      <div class="flex items-center gap-2 flex-wrap">
-        <audio id="recAudio" controls class="h-8"></audio>
-        <a id="recDownload" download="dmf-dhrupad-riyaaz.webm" class="px-3 py-1.5 rounded-lg font-semibold" style="background-color: #FCB900; color: #071D26;">Download Clip</a>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <audio id="recAudio" controls style="height:34px;"></audio>
+        <a id="recDownload" download="dmf-dhrupad-riyaaz.webm" class="btn btn-gold btn-sm" style="text-decoration:none;">Download Clip</a>
       </div>
-    </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tab-strip" aria-label="Studio Sections">
+      <button id="tab-studio" class="tab-btn active" onclick="switchTab('studio')">1. Jodi Tanpura &amp; Pakhawaj</button>
+      <button id="tab-shruti" class="tab-btn" onclick="switchTab('shruti')">2. Live 22-Shruti Vocal Graph</button>
+      <button id="tab-riyaaz" class="tab-btn" onclick="switchTab('riyaaz')">3. Gundecha Brothers Sadhana Guide</button>
+    </nav>
 
     <!-- TAB 1: TANPURA & PAKHAWAJ -->
-    <div id="panel-studio" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <!-- Dual Stereo Tanpura Card -->
-      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
-        <div class="flex items-center justify-between gap-2">
+    <main id="panel-studio" class="studio-grid">
+      <!-- Dual Stereo Jodi Tanpura -->
+      <section class="card">
+        <div class="card-head">
           <div>
-            <h2 class="text-sm font-semibold text-[var(--foreground)]">Dual Stereo Jodi Tanpura</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">Miraj Jawari harmonic bloom &amp; Tumba gourd resonance</p>
+            <h2 class="card-title">Dual Stereo Jodi Tanpura</h2>
+            <p class="card-sub">Miraj Jawari harmonic bloom &amp; Tumba gourd resonance</p>
           </div>
-          <label class="flex items-center gap-1.5 text-xs cursor-pointer">
-            <input id="chkTanpura" type="checkbox" checked onchange="syncEngines()" class="accent-[var(--primary)]" />
+          <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="chkTanpura" type="checkbox" checked onchange="syncEngines()" style="accent-color:var(--gold);" />
             <span>Active</span>
           </label>
         </div>
 
-        <div class="grid grid-cols-2 gap-3 p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+        <div class="tanpura-stage">
           <div>
-            <div class="flex justify-between text-xs text-[var(--muted-foreground)] mb-2">
-              <span>Tanpura L (Mandra)</span>
-              <span id="lblStr1L" class="font-mono text-[var(--foreground)]">Pa · Sa · Sa · Sạ</span>
+            <div class="tanpura-head">
+              <span>Left (Mandra)</span>
+              <span id="lblStr1L" class="mono" style="color:var(--text-primary);">Pa · Sa · Sa · Sạ</span>
             </div>
-            <div class="grid grid-cols-4 gap-2 h-16 items-center">
-              <div id="str-L-0" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono" id="tag-L-0">Pa</span><div class="w-0.5 h-8" style="background:#FCB900"></div></div>
-              <div id="str-L-1" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono">Sa</span><div class="w-0.5 h-8" style="background:#FCB900"></div></div>
-              <div id="str-L-2" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono">Sa</span><div class="w-0.5 h-8" style="background:#FCB900"></div></div>
-              <div id="str-L-3" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono">Sạ</span><div class="w-1 h-8" style="background:#CF2E2E"></div></div>
+            <div class="strings-box">
+              <div id="str-L-0" class="string-slot"><span class="mono" style="font-size:11.5px;" id="tag-L-0">Pa</span><div class="string-wire"></div></div>
+              <div id="str-L-1" class="string-slot"><span class="mono" style="font-size:11.5px;">Sa</span><div class="string-wire"></div></div>
+              <div id="str-L-2" class="string-slot"><span class="mono" style="font-size:11.5px;">Sa</span><div class="string-wire"></div></div>
+              <div id="str-L-3" class="string-slot"><span class="mono" style="font-size:11.5px;">Sạ</span><div class="string-wire kharaj"></div></div>
             </div>
           </div>
 
           <div>
-            <div class="flex justify-between text-xs text-[var(--muted-foreground)] mb-2">
-              <span>Tanpura R (Jodi)</span>
-              <label class="flex items-center gap-1 cursor-pointer">
-                <input id="chkJodi" type="checkbox" checked onchange="updateTanpuraUI()" class="accent-[var(--primary)]" />
-                <span>On</span>
+            <div class="tanpura-head">
+              <span>Right (Jodi)</span>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="chkJodi" type="checkbox" checked onchange="updateTanpuraUI()" style="accent-color:var(--gold);" />
+                <span>Stereo</span>
               </label>
             </div>
-            <div class="grid grid-cols-4 gap-2 h-16 items-center">
-              <div id="str-R-0" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono" id="tag-R-0">Pa</span><div class="w-0.5 h-8" style="background:#3AB0C8"></div></div>
-              <div id="str-R-1" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono">Sa</span><div class="w-0.5 h-8" style="background:#3AB0C8"></div></div>
-              <div id="str-R-2" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono">Sa</span><div class="w-0.5 h-8" style="background:#3AB0C8"></div></div>
-              <div id="str-R-3" class="h-full flex flex-col items-center justify-between py-1 rounded border border-[var(--border)] transition-all"><span class="text-xs font-mono">Sạ</span><div class="w-1 h-8" style="background:#CF2E2E"></div></div>
+            <div class="strings-box">
+              <div id="str-R-0" class="string-slot"><span class="mono" style="font-size:11.5px;" id="tag-R-0">Pa</span><div class="string-wire jodi"></div></div>
+              <div id="str-R-1" class="string-slot"><span class="mono" style="font-size:11.5px;">Sa</span><div class="string-wire jodi"></div></div>
+              <div id="str-R-2" class="string-slot"><span class="mono" style="font-size:11.5px;">Sa</span><div class="string-wire jodi"></div></div>
+              <div id="str-R-3" class="string-slot"><span class="mono" style="font-size:11.5px;">Sạ</span><div class="string-wire kharaj"></div></div>
             </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+        <div class="controls-3col">
           <div>
-            <label for="selStr1" class="block text-[var(--muted-foreground)] mb-1">String 1 (L)</label>
-            <select id="selStr1" onchange="updateTanpuraUI()" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
+            <label for="selStr1" class="field-label"><span>String 1 (L)</span></label>
+            <select id="selStr1" class="select-input" onchange="updateTanpuraUI()">
               <option value="Pa" selected>Pancham (Pa 3/2)</option>
               <option value="Ma">Madhyam (Ma 4/3)</option>
               <option value="Ni">Nishad (Ni 15/8)</option>
@@ -199,65 +187,63 @@
             </select>
           </div>
           <div>
-            <label for="selStr1R" class="block text-[var(--muted-foreground)] mb-1">String 1 (R Jodi)</label>
-            <select id="selStr1R" onchange="updateTanpuraUI()" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
-              <option value="same" selected>Match Left String 1</option>
+            <label for="selStr1R" class="field-label"><span>String 1 (R Jodi)</span></label>
+            <select id="selStr1R" class="select-input" onchange="updateTanpuraUI()">
+              <option value="same" selected>Match Left</option>
               <option value="Ni">Nishad (Ni 15/8)</option>
               <option value="Ma">Madhyam (Ma 4/3)</option>
               <option value="SaOct">Upper Octave (+12st)</option>
             </select>
           </div>
-          <div class="col-span-2 sm:col-span-1">
-            <label for="selPluckCycle" class="block text-[var(--muted-foreground)] mb-1">Pluck Cycle</label>
-            <select id="selPluckCycle" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
-              <option value="5" selected>5-Beat Dhrupad Cycle</option>
+          <div>
+            <label for="selPluckCycle" class="field-label"><span>Pluck Cycle</span></label>
+            <select id="selPluckCycle" class="select-input">
+              <option value="5" selected>5-Beat Dhrupad</option>
               <option value="4">4-Beat Continuous</option>
               <option value="6">6-Beat Vilambit</option>
             </select>
           </div>
         </div>
 
-        <div class="space-y-2 text-xs pt-1">
+        <div class="sliders-stack">
           <div>
-            <div class="flex justify-between text-[var(--muted-foreground)] mb-0.5">
-              <label for="rngTanpuraTempo">Pluck Speed &amp; Jodi Drift</label>
-              <span id="lblTanpuraTempo" class="font-mono text-[var(--foreground)]">54 BPM</span>
-            </div>
-            <input id="rngTanpuraTempo" type="range" min="36" max="92" value="54" oninput="document.getElementById('lblTanpuraTempo').textContent=this.value+' BPM'" class="w-full accent-[var(--primary)]" />
+            <label for="rngTanpuraTempo" class="field-label">
+              <span>Pluck Speed &amp; Jodi Human Drift</span>
+              <span id="lblTanpuraTempo" class="mono">54 BPM</span>
+            </label>
+            <input id="rngTanpuraTempo" type="range" min="36" max="92" value="54" oninput="document.getElementById('lblTanpuraTempo').textContent=this.value+' BPM'" />
           </div>
           <div>
-            <div class="flex justify-between text-[var(--muted-foreground)] mb-0.5">
-              <label for="rngJawari">Jawari Shimmer (Jiva Thread Richness)</label>
-              <span id="lblJawari" class="font-mono text-[var(--foreground)]">68%</span>
-            </div>
-            <input id="rngJawari" type="range" min="15" max="100" value="68" oninput="document.getElementById('lblJawari').textContent=this.value+'%'" class="w-full accent-[var(--primary)]" />
+            <label for="rngJawari" class="field-label">
+              <span>Jawari Shimmer (Jiva Thread Richness)</span>
+              <span id="lblJawari" class="mono">68%</span>
+            </label>
+            <input id="rngJawari" type="range" min="15" max="100" value="68" oninput="document.getElementById('lblJawari').textContent=this.value+'%'" />
           </div>
           <div>
-            <div class="flex justify-between text-[var(--muted-foreground)] mb-0.5">
-              <label for="rngTanpuraVol">Tanpura Volume</label>
-              <span id="lblTanpuraVol" class="font-mono text-[var(--foreground)]">75%</span>
-            </div>
-            <input id="rngTanpuraVol" type="range" min="0" max="100" value="75" oninput="updateVolumes()" class="w-full accent-[var(--primary)]" />
+            <label for="rngTanpuraVol" class="field-label">
+              <span>Tanpura Volume</span>
+              <span id="lblTanpuraVol" class="mono">75%</span>
+            </label>
+            <input id="rngTanpuraVol" type="range" min="0" max="100" value="75" oninput="updateVolumes()" />
           </div>
         </div>
       </section>
 
-      <!-- Pakhawaj Accompaniment Card -->
-      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
-        <div class="flex items-center justify-between gap-2">
+      <!-- Dhrupad Pakhawaj Engine -->
+      <section class="card">
+        <div class="card-head">
           <div>
-            <h2 class="text-sm font-semibold text-[var(--foreground)]">Dhrupad Pakhawaj Engine</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">Dayan tuned to Sa • Bayan atta bass resonance</p>
+            <h2 class="card-title">Dhrupad Pakhawaj Engine</h2>
+            <p class="card-sub">Dayan tuned to Sa • Bayan atta bass resonance</p>
           </div>
-          <button id="btnPakhawaj" onclick="togglePakhawaj()" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer">
-            Start Pakhawaj
-          </button>
+          <button id="btnPakhawaj" class="btn btn-sm" onclick="togglePakhawaj()">Start Pakhawaj</button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div class="controls-2col">
           <div>
-            <label for="selTaal" class="block text-[var(--muted-foreground)] mb-1">Dhrupad Taal</label>
-            <select id="selTaal" onchange="onTaalChange()" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5">
+            <label for="selTaal" class="field-label"><span>Dhrupad Taal</span></label>
+            <select id="selTaal" class="select-input" onchange="onTaalChange()">
               <option value="chautaal" selected>Chautaal (12 Matras • 4 Taali, 2 Khaali)</option>
               <option value="sooltaal">Sooltaal (10 Matras • 3 Taali, 2 Khaali)</option>
               <option value="dhamar">Dhamar (14 Matras • 5+2+3+4)</option>
@@ -266,8 +252,8 @@
             </select>
           </div>
           <div>
-            <label for="selLayakari" class="block text-[var(--muted-foreground)] mb-1">Layakari Pulse Guide</label>
-            <select id="selLayakari" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5">
+            <label for="selLayakari" class="field-label"><span>Layakari Pulse Guide</span></label>
+            <select id="selLayakari" class="select-input">
               <option value="1" selected>Thah / Barabar (1x Matra)</option>
               <option value="2">Dugun Subdivision Click (2x)</option>
               <option value="3">Tigun Subdivision Click (3x)</option>
@@ -276,166 +262,218 @@
           </div>
         </div>
 
-        <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-2">
-          <div class="flex items-center justify-between text-xs">
-            <span id="lblActiveBol" class="font-semibold text-sm text-[var(--foreground)]">Sam (X) • Ready</span>
-            <span id="lblVibhagInfo" class="font-mono text-[var(--muted-foreground)]">Matra 1 / 12</span>
+        <div class="taal-monitor">
+          <div class="taal-readout">
+            <span id="lblActiveBol" class="active-bol-text">Sam (X) • Tap Start Pakhawaj</span>
+            <span id="lblVibhagInfo" class="mono" style="font-size:12px;color:var(--text-muted);">Matra 1 / 12</span>
           </div>
-          <div id="matraGrid" class="grid grid-cols-6 sm:grid-cols-7 gap-1.5"></div>
+          <div id="matraGrid" class="matra-grid"></div>
         </div>
 
-        <div class="space-y-2 text-xs">
+        <div class="sliders-stack">
           <div>
-            <div class="flex justify-between text-[var(--muted-foreground)] mb-0.5">
-              <label for="rngLaya">Laya (Pakhawaj Tempo)</label>
-              <span id="lblLaya" class="font-mono text-[var(--foreground)]">72 BPM (Madhya)</span>
-            </div>
-            <input id="rngLaya" type="range" min="36" max="200" value="72" oninput="onLayaChange()" class="w-full accent-[var(--primary)]" />
+            <label for="rngLaya" class="field-label">
+              <span>Laya (Pakhawaj Tempo)</span>
+              <span id="lblLaya" class="mono">72 BPM (Madhya)</span>
+            </label>
+            <input id="rngLaya" type="range" min="36" max="200" value="72" oninput="onLayaChange()" />
           </div>
           <div>
-            <div class="flex justify-between text-[var(--muted-foreground)] mb-0.5">
-              <label for="rngPakhawajVol">Pakhawaj Volume</label>
-              <span id="lblPakhawajVol" class="font-mono text-[var(--foreground)]">70%</span>
-            </div>
-            <input id="rngPakhawajVol" type="range" min="0" max="100" value="70" oninput="updateVolumes()" class="w-full accent-[var(--primary)]" />
+            <label for="rngPakhawajVol" class="field-label">
+              <span>Pakhawaj Volume</span>
+              <span id="lblPakhawajVol" class="mono">70%</span>
+            </label>
+            <input id="rngPakhawajVol" type="range" min="0" max="100" value="70" oninput="updateVolumes()" />
           </div>
-          <div class="pt-1 flex items-center justify-between gap-1.5 flex-wrap">
-            <span class="text-[var(--muted-foreground)]">Audition Bols:</span>
-            <div class="flex gap-1.5 flex-wrap">
-              <button onclick="auditionBol('Dha')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-80 font-mono cursor-pointer">Dha</button>
-              <button onclick="auditionBol('Din')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-80 font-mono cursor-pointer">Din</button>
-              <button onclick="auditionBol('Ta')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-80 font-mono cursor-pointer">Ta</button>
-              <button onclick="auditionBol('TiTa')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-80 font-mono cursor-pointer">TiTa</button>
-              <button onclick="auditionBol('GaDi')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-80 font-mono cursor-pointer">GaDi</button>
-              <button onclick="auditionBol('GaNa')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-80 font-mono cursor-pointer">GaNa</button>
-            </div>
+        </div>
+
+        <div class="bol-pad-row">
+          <span style="font-size:12px;color:var(--text-muted);">Audition Bols:</span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn btn-sm mono" onclick="auditionBol('Dha')">Dha</button>
+            <button class="btn btn-sm mono" onclick="auditionBol('Din')">Din</button>
+            <button class="btn btn-sm mono" onclick="auditionBol('Ta')">Ta</button>
+            <button class="btn btn-sm mono" onclick="auditionBol('TiTa')">TiTa</button>
+            <button class="btn btn-sm mono" onclick="auditionBol('GaDi')">GaDi</button>
+            <button class="btn btn-sm mono" onclick="auditionBol('GaNa')">GaNa</button>
           </div>
         </div>
       </section>
-    </div>
+    </main>
 
     <!-- TAB 2: LIVE 22-SHRUTI VOCAL PITCH VISUALIZER -->
-    <div id="panel-shruti" class="hidden space-y-3">
-      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="text-sm font-semibold text-[var(--foreground)]">Real-Time Swara &amp; 22-Shruti Pitch Visualizer</h2>
-            <p id="lblRagaScale" class="text-xs text-[var(--muted-foreground)]">Highlighted lines mark pure Just Intonation Shrutis taught in the Gundecha Brothers tradition</p>
-          </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <button id="btnMic" onclick="toggleMic()" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style="background-color: #FCB900; color: #071D26;">Enable Live Mic</button>
-            <button id="btnSimAalap" onclick="toggleSimAalap()" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer">Demo Aalap Meend</button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs">
-          <div>
-            <span class="text-[var(--muted-foreground)] block">Detected Swara</span>
-            <span id="lblDetSwara" class="text-sm sm:text-base font-semibold font-mono">—</span>
-          </div>
-          <div>
-            <span class="text-[var(--muted-foreground)] block">Shruti Ratio &amp; Pitch</span>
-            <span id="lblDetRatio" class="text-sm font-mono">— Hz</span>
-          </div>
-          <div>
-            <span class="text-[var(--muted-foreground)] block">Shruti Accuracy</span>
-            <span id="lblDetCents" class="text-sm font-semibold font-mono">Sing or run Demo</span>
-          </div>
-        </div>
-
-        <div class="w-full overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--background)]">
-          <canvas id="shrutiCanvas" width="880" height="290" class="w-full h-64 sm:h-72 block"></canvas>
-        </div>
-      </section>
-    </div>
-
-    <!-- TAB 3: GUNDECHA BROTHERS DHRUPAD SADHANA & CURRICULUM -->
-    <div id="panel-riyaaz" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
-        <div class="flex items-center justify-between">
-          <div>
-            <h2 class="text-sm font-semibold text-[var(--foreground)]">Gundecha Brothers Voice Culture &amp; Sadhana</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">Daily Kharaj, Aakar, Nom-Tom Aalap &amp; Layakari discipline</p>
-          </div>
-          <span id="lblSessionClock" class="font-mono text-sm font-semibold px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)]">00:00</span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <button onclick="selectRiyaazMode(0)" id="rmode-0" class="p-2.5 rounded-lg border border-[var(--primary)] bg-[var(--background)] text-left cursor-pointer">
-            <div class="font-semibold">Kharaj Sadhana</div>
-            <div class="text-[var(--muted-foreground)]">Mandra Sa → Pạ chest resonance</div>
-          </button>
-          <button onclick="selectRiyaazMode(1)" id="rmode-1" class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-left cursor-pointer">
-            <div class="font-semibold">Open Aakar &amp; Breath</div>
-            <div class="text-[var(--muted-foreground)]">4s Inhale • 14s Steady Swara • 4s Rest</div>
-          </button>
-          <button onclick="selectRiyaazMode(2)" id="rmode-2" class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-left cursor-pointer">
-            <div class="font-semibold">Nom-Tom Aalap</div>
-            <div class="text-[var(--muted-foreground)]">Vilambit Shruti unfolding &amp; Meend</div>
-          </button>
-          <button onclick="selectRiyaazMode(3)" id="rmode-3" class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-left cursor-pointer">
-            <div class="font-semibold">Bandish &amp; Layakari</div>
-            <div class="text-[var(--muted-foreground)]">Dugun, Tigun, Chaugun to Sam</div>
-          </button>
-        </div>
-
-        <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-2 text-xs">
-          <div class="flex justify-between items-center">
-            <span id="lblBreathPhase" class="font-semibold">Press Start Pacer for guided breath</span>
-            <button id="btnBreath" onclick="toggleBreathPacer()" class="px-3 py-1 rounded-lg font-semibold cursor-pointer" style="background-color: #FCB900; color: #071D26;">Start Pacer</button>
-          </div>
-          <div class="w-full h-2.5 rounded-full bg-[var(--card)] border border-[var(--border)] overflow-hidden">
-            <div id="breathBar" class="h-full transition-all duration-150" style="width: 0%; background-color: #FCB900;"></div>
-          </div>
-          <p id="lblRiyaazTip" class="text-[var(--muted-foreground)]">Following the Gundecha Brothers gurukul discipline: relax the throat in Mandra Saptak and let Shadja merge effortlessly into the Kharaj string.</p>
-        </div>
-      </section>
-
-      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+    <section id="panel-shruti" class="card hidden">
+      <div class="card-head" style="flex-wrap:wrap;">
         <div>
-          <h2 id="lblRagaTitle" class="text-sm font-semibold text-[var(--foreground)]">Raga Bhupali — Gundecha Brothers Shruti Map</h2>
-          <p id="lblRagaDesc" class="text-xs text-[var(--muted-foreground)] mt-0.5"></p>
+          <h2 class="card-title">Real-Time Vocal Swara &amp; 22-Shruti Pitch Visualizer</h2>
+          <p id="lblRagaScale" class="card-sub">Guide lines lock to pure Just Intonation Shrutis of the active Gundecha Brothers curriculum Raga</p>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs border-collapse">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btnMic" class="btn btn-gold btn-sm" onclick="toggleMic()">Enable Live Mic</button>
+          <button id="btnSimAalap" class="btn btn-sm" onclick="toggleSimAalap()">Demo Aalap Meend</button>
+        </div>
+      </div>
+
+      <div class="pitch-metrics">
+        <div>
+          <span class="metric-caption">Detected Swara</span>
+          <span id="lblDetSwara" class="metric-val mono">—</span>
+        </div>
+        <div>
+          <span class="metric-caption">Shruti Ratio &amp; Frequency</span>
+          <span id="lblDetRatio" class="metric-val mono">— Hz</span>
+        </div>
+        <div>
+          <span class="metric-caption">Shruti Accuracy</span>
+          <span id="lblDetCents" class="metric-val mono" style="color:var(--text-secondary);">Sing or run Demo</span>
+        </div>
+      </div>
+
+      <div class="canvas-frame">
+        <canvas id="shrutiCanvas" width="920" height="290"></canvas>
+      </div>
+    </section>
+
+    <!-- TAB 3: GUNDECHA BROTHERS DHRUPAD SADHANA -->
+    <section id="panel-riyaaz" class="studio-grid hidden">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Gundecha Brothers Voice Culture &amp; Sadhana</h2>
+            <p class="card-sub">Daily Kharaj, Open Aakar, Nom-Tom Aalap &amp; Layakari</p>
+          </div>
+          <span id="lblSessionClock" class="mono" style="font-size:14px;font-weight:700;color:var(--gold);padding:4px 10px;border-radius:7px;background:var(--bg-inset);border:1px solid var(--border-subtle);">00:00</span>
+        </div>
+
+        <div class="mode-grid">
+          <button id="rmode-0" class="mode-card selected" onclick="selectRiyaazMode(0)">
+            <div class="mode-card-title">Kharaj Sadhana</div>
+            <div class="mode-card-sub">Mandra Sa → Pạ chest resonance</div>
+          </button>
+          <button id="rmode-1" class="mode-card" onclick="selectRiyaazMode(1)">
+            <div class="mode-card-title">Open Aakar &amp; Breath</div>
+            <div class="mode-card-sub">4s Inhale • 14s Steady Swara • 4s Rest</div>
+          </button>
+          <button id="rmode-2" class="mode-card" onclick="selectRiyaazMode(2)">
+            <div class="mode-card-title">Nom-Tom Aalap</div>
+            <div class="mode-card-sub">Vilambit Shruti unfolding &amp; Meend</div>
+          </button>
+          <button id="rmode-3" class="mode-card" onclick="selectRiyaazMode(3)">
+            <div class="mode-card-title">Bandish &amp; Layakari</div>
+            <div class="mode-card-sub">Dugun, Tigun, Chaugun to Sam</div>
+          </button>
+        </div>
+
+        <div class="breath-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span id="lblBreathPhase" style="font-size:12.5px;font-weight:700;">Press Start Pacer for guided breath</span>
+            <button id="btnBreath" class="btn btn-gold btn-sm" onclick="toggleBreathPacer()">Start Pacer</button>
+          </div>
+          <div class="progress-track">
+            <div id="breathBar" class="progress-fill"></div>
+          </div>
+          <p id="lblRiyaazTip" style="margin:0;font-size:12px;color:var(--text-secondary);">
+            Following the Padma Shri Gundecha Brothers gurukul discipline: relax the throat in Mandra Saptak and let Shadja dissolve effortlessly into the Kharaj string.
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="lblRagaTitle" class="card-title">Raga Bhupali — Gundecha Brothers Shruti Map</h2>
+        <p id="lblRagaDesc" class="card-sub" style="margin:4px 0 12px;"></p>
+        <div style="overflow-x:auto;">
+          <table class="shruti-table">
             <thead>
-              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)] text-left">
-                <th class="py-1.5 pr-2">Swara</th>
-                <th class="py-1.5 px-2">Just Ratio</th>
-                <th class="py-1.5 px-2">Cents (JI)</th>
-                <th class="py-1.5 pl-2 text-right">Target Hz</th>
+              <tr>
+                <th>Swara</th>
+                <th>Just Ratio</th>
+                <th>Cents (JI)</th>
+                <th style="text-align:right;">Target Hz</th>
               </tr>
             </thead>
             <tbody id="shrutiTableBody"></tbody>
           </table>
         </div>
-      </section>
-    </div>
+      </div>
+    </section>
 
-    <!-- DMF Website Footer Attribution -->
-    <footer class="text-center text-xs text-[var(--muted-foreground)] pt-1 pb-2">
-      Dhrupad Music Foundation (DMF), Bhubaneswar • Shri Mukund Dev Sahoo • Guru Parampara: Padma Shri Gundecha Brothers
+    <footer class="site-footer">
+      <strong>Dhrupad Music Foundation (DMF), Bhubaneswar</strong> • Guru Shri Mukund Dev Sahoo •
+      Dhrupad Parampara of <strong>Padma Shri Gundecha Brothers</strong>
     </footer>
   </div>
 
+  <!-- Install on Phone Modal -->
+  <div id="installModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeInstallModal()">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;font-size:16px;color:var(--gold);">Install DMF Dhrupad Sadhana</h3>
+        <button class="btn btn-sm" onclick="closeInstallModal()">✕</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 10px;">
+        Add this studio to your phone home screen for full-screen, offline Dhrupad practice:
+      </p>
+      <ul style="font-size:12.5px;color:var(--text-primary);padding-left:18px;margin:0 0 14px;display:flex;flex-direction:column;gap:8px;">
+        <li><strong>iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> icon (square with arrow) at the bottom of Safari, then tap <strong>Add to Home Screen</strong>.</li>
+        <li><strong>Android (Chrome):</strong> Tap the <strong>⋮ Menu</strong> (top right) and select <strong>Add to Home screen</strong> / <strong>Install app</strong>.</li>
+        <li><strong>iPhone Tip:</strong> Turn off Silent Mode (or use headphones/speaker) for rich Kharaj bass resonance.</li>
+      </ul>
+      <button id="btnNativePrompt" class="btn btn-gold" style="width:100%;display:none;margin-bottom:8px;" onclick="triggerDeferredInstall()">Install App Now</button>
+      <button class="btn" style="width:100%;" onclick="closeInstallModal()">Got It</button>
+    </div>
+  </div>
+
   <script>
+    // Register offline PWA Service Worker
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('btnNativePrompt').style.display = 'inline-flex';
+    });
+
+    function openInstallModal() {
+      if (deferredPrompt) {
+        triggerDeferredInstall();
+        return;
+      }
+      document.getElementById('installModal').classList.remove('hidden');
+    }
+    function closeInstallModal() {
+      document.getElementById('installModal').classList.add('hidden');
+    }
+    async function triggerDeferredInstall() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      closeInstallModal();
+    }
+
+    // --- 1. 22-SHRUTI & GUNDECHA BROTHERS RAGA CURRICULUM ---
     const SWARAS = {
-      'Sa':  { name: 'Shadja (Sa)',       num: 1,   den: 1,   tet: 0 },
-      'r1':  { name: 'Ati Komal Re',      num: 256, den: 243, tet: 100 },
-      'r2':  { name: 'Komal Re',          num: 16,  den: 15,  tet: 100 },
-      'R1':  { name: 'Shuddha Re (10/9)', num: 10,  den: 9,   tet: 200 },
-      'R2':  { name: 'Chatushruti Re',    num: 9,   den: 8,   tet: 200 },
-      'g1':  { name: 'Ati Komal Ga',      num: 32,  den: 27,  tet: 300 },
-      'g2':  { name: 'Komal Ga',          num: 6,   den: 5,   tet: 300 },
-      'G1':  { name: 'Shuddha Ga (5/4)',  num: 5,   den: 4,   tet: 400 },
-      'M1':  { name: 'Shuddha Ma',        num: 4,   den: 3,   tet: 500 },
-      'M2':  { name: 'Teevra Ma',         num: 45,  den: 32,  tet: 600 },
-      'Pa':  { name: 'Pancham (Pa)',      num: 3,   den: 2,   tet: 700 },
-      'd1':  { name: 'Ati Komal Dha',     num: 128, den: 81,  tet: 800 },
-      'd2':  { name: 'Komal Dha',         num: 8,   den: 5,   tet: 800 },
-      'D2':  { name: 'Chatushruti Dha',   num: 27,  den: 16,  tet: 900 },
-      'n1':  { name: 'Komal Ni (16/9)',   num: 16,  den: 9,   tet: 1000 },
-      'N1':  { name: 'Shuddha Ni',        num: 15,  den: 8,   tet: 1100 }
+      'Sa':  { short: 'Sa',  name: 'Shadja (Sa)',       num: 1,   den: 1,   tet: 0 },
+      'r1':  { short: 'r₁',  name: 'Ati Komal Re',      num: 256, den: 243, tet: 100 },
+      'r2':  { short: 'r₂',  name: 'Komal Re',          num: 16,  den: 15,  tet: 100 },
+      'R1':  { short: 'R₁',  name: 'Shuddha Re (10/9)', num: 10,  den: 9,   tet: 200 },
+      'R2':  { short: 'Re',  name: 'Chatushruti Re',    num: 9,   den: 8,   tet: 200 },
+      'g1':  { short: 'g₁',  name: 'Ati Komal Ga',      num: 32,  den: 27,  tet: 300 },
+      'g2':  { short: 'g₂',  name: 'Komal Ga',          num: 6,   den: 5,   tet: 300 },
+      'G1':  { short: 'Ga',  name: 'Shuddha Ga (5/4)',  num: 5,   den: 4,   tet: 400 },
+      'M1':  { short: 'Ma',  name: 'Shuddha Ma',        num: 4,   den: 3,   tet: 500 },
+      'M2':  { short: 'M⁺',  name: 'Teevra Ma',         num: 45,  den: 32,  tet: 600 },
+      'Pa':  { short: 'Pa',  name: 'Pancham (Pa)',      num: 3,   den: 2,   tet: 700 },
+      'd1':  { short: 'd₁',  name: 'Ati Komal Dha',     num: 128, den: 81,  tet: 800 },
+      'd2':  { short: 'd₂',  name: 'Komal Dha',         num: 8,   den: 5,   tet: 800 },
+      'D2':  { short: 'Dha', name: 'Chatushruti Dha',   num: 27,  den: 16,  tet: 900 },
+      'n1':  { short: 'n₁',  name: 'Komal Ni (16/9)',   num: 16,  den: 9,   tet: 1000 },
+      'N1':  { short: 'Ni',  name: 'Shuddha Ni',        num: 15,  den: 8,   tet: 1100 }
     };
 
     const RAGAS = {
@@ -457,13 +495,23 @@
       sadra:    { name: 'Sadra (Jhaptal)', matras: 10, signs: ['X','','2','','','0','','3','',''], bols: ['Dhi','Na','Dhi','Dhi','Na','Ti','Na','Dhi','Dhi','Na'] }
     };
 
+    // --- 2. WEB AUDIO DSP & IOS SAFARI UNLOCK ---
     let ctx = null, masterBus = null, tanpuraGain = null, pakhawajGain = null, recDest = null;
     let bodyWave = null, jawariWave = null;
     let isPlaying = false, isPakhawajOn = false, temperament = 'JI';
     let tanpuraTimer = null, pakhawajTimer = null;
     let nextPluckL = 0, nextPluckR = 0, idxL = 0, idxR = 0;
     let nextMatraTime = 0, curMatra = 0;
-    let mediaRecorder = null, recChunks = [], isRecording = false;
+    let mediaRecorder = null, recChunks = [], isRecording = false, recMime = 'audio/webm';
+    let wakeLock = null;
+
+    async function requestConcertWakeLock(enable) {
+      if (!('wakeLock' in navigator)) return;
+      try {
+        if (enable && !wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+        else if (!enable && wakeLock) { await wakeLock.release(); wakeLock = null; }
+      } catch (_) {}
+    }
 
     function getSaHz() {
       const base = parseFloat(document.getElementById('selSa').value);
@@ -479,11 +527,17 @@
     }
 
     function initAudio() {
+      // iOS 17+ silent-switch bypass for music playback apps
+      if (navigator.audioSession && !isMicOn) {
+        try { navigator.audioSession.type = 'playback'; } catch (_) {}
+      }
       if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
       const AC = window.AudioContext || window.webkitAudioContext;
       ctx = new AC();
+      if (ctx.state === 'suspended') ctx.resume();
+
       masterBus = ctx.createGain();
-      masterBus.gain.value = 0.9;
+      masterBus.gain.value = 0.92;
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -10; comp.ratio.value = 4;
       tanpuraGain = ctx.createGain();
@@ -521,6 +575,47 @@
       if (pakhawajGain) pakhawajGain.gain.setTargetAtTime((pv / 100) * 0.85, ctx.currentTime, 0.04);
     }
 
+    // Swar Mandal Pure 22-Shruti String Pluck
+    function pluckSwarMandal(swKey, octOffset, btnEl) {
+      initAudio();
+      const freq = swaraHz(swKey, octOffset);
+      const now = ctx.currentTime + 0.005;
+      const osc = ctx.createOscillator(), osc2 = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+      osc.type = 'triangle'; osc2.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc2.frequency.setValueAtTime(freq * 2, now);
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(Math.min(4800, freq * 7), now);
+      f.frequency.exponentialRampToValueAtTime(freq * 2.2, now + 2.4);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.22, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 2.8);
+      osc.connect(f); osc2.connect(f); f.connect(g); g.connect(masterBus);
+      osc.start(now); osc2.start(now);
+      osc.stop(now + 2.85); osc2.stop(now + 2.85);
+      if (btnEl) {
+        btnEl.classList.add('ringing');
+        setTimeout(() => btnEl.classList.remove('ringing'), 380);
+      }
+    }
+
+    function renderSwarMandal() {
+      const r = RAGAS[document.getElementById('selRaga').value];
+      const box = document.getElementById('swarMandalKeys');
+      box.innerHTML = '';
+      const list = [...r.notes.map(k => ({ k, oct: 0 })), { k: 'Sa', oct: 1 }];
+      list.forEach(({ k, oct }) => {
+        const s = SWARAS[k];
+        const btn = document.createElement('button');
+        btn.className = 'swar-key mono';
+        const label = oct > 0 ? 'Sȧ (2/1)' : `${s.short} (${s.num}/${s.den})`;
+        btn.textContent = label;
+        btn.onclick = () => pluckSwarMandal(k, oct, btn);
+        box.appendChild(btn);
+      });
+    }
+
+    // --- 3. JODI TANPURA ---
     function stringFreq(strIdx, isRight) {
       const s1L = document.getElementById('selStr1').value;
       const s1RMode = document.getElementById('selStr1R').value;
@@ -572,9 +667,8 @@
       setTimeout(() => {
         const el = document.getElementById(`str-${side}-${strIdx}`);
         if (!el) return;
-        el.style.borderColor = '#FCB900';
-        el.style.transform = 'scale(1.04)';
-        setTimeout(() => { el.style.borderColor = 'var(--border)'; el.style.transform = 'scale(1)'; }, 360);
+        el.classList.add('plucked');
+        setTimeout(() => el.classList.remove('plucked'), 380);
       }, Math.max(0, delayMs));
     }
 
@@ -604,6 +698,7 @@
       }
     }
 
+    // --- 4. PAKHAWAJ ---
     function playSingleStroke(type, time, vel = 1.0) {
       if (!ctx || type === '-') return;
       const sa = getSaHz();
@@ -712,13 +807,8 @@
       for (let i = 0; i < total; i++) {
         const cell = document.getElementById(`mcell-${i}`);
         if (!cell) continue;
-        if (i === idx) {
-          cell.style.backgroundColor = i === 0 ? '#CF2E2E' : '#FCB900';
-          cell.style.color = i === 0 ? '#FFFFFF' : '#071D26';
-        } else {
-          cell.style.backgroundColor = 'var(--card)';
-          cell.style.color = 'var(--foreground)';
-        }
+        cell.classList.remove('current-sam', 'current-beat');
+        if (i === idx) cell.classList.add(i === 0 ? 'current-sam' : 'current-beat');
       }
     }
 
@@ -730,23 +820,24 @@
         const sign = taal.signs[i];
         const div = document.createElement('div');
         div.id = `mcell-${i}`;
-        div.className = 'p-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-center transition-colors';
-        if (i === 0) div.style.borderColor = '#CF2E2E';
-        div.innerHTML = `<div class="text-xs text-[var(--muted-foreground)] font-mono flex justify-between px-0.5"><span>${i + 1}</span><span class="font-bold">${sign}</span></div><div class="text-xs font-semibold font-mono mt-0.5">${bol}</div>`;
+        div.className = 'matra-tile' + (i === 0 ? ' sam-tile' : '');
+        div.onclick = () => auditionBol(bol);
+        div.innerHTML = `<div class="matra-top mono"><span>${i + 1}</span><strong>${sign}</strong></div><div class="matra-bol mono">${bol}</div>`;
         grid.appendChild(div);
       });
     }
 
     function auditionBol(bol) { initAudio(); triggerPakhawajBol(bol, ctx.currentTime + 0.01, 0.45, bol === 'Dha'); }
 
+    // --- 5. TRANSPORT ---
     function toggleMasterPlay() {
       initAudio();
       isPlaying = !isPlaying;
       const btn = document.getElementById('btnMasterPlay');
       document.getElementById('masterPlayIcon').textContent = isPlaying ? '■' : '▶';
       document.getElementById('masterPlayLabel').textContent = isPlaying ? 'Stop Drone' : 'Start Jodi Tanpura';
-      btn.style.backgroundColor = isPlaying ? '#CF2E2E' : '#FCB900';
-      btn.style.color = isPlaying ? '#FFFFFF' : '#071D26';
+      btn.className = isPlaying ? 'btn btn-crimson' : 'btn btn-gold';
+      requestConcertWakeLock(isPlaying);
       if (isPlaying) {
         idxL = 0; idxR = 0;
         nextPluckL = ctx.currentTime + 0.05;
@@ -763,8 +854,7 @@
       isPakhawajOn = !isPakhawajOn;
       const btn = document.getElementById('btnPakhawaj');
       btn.textContent = isPakhawajOn ? 'Stop Pakhawaj' : 'Start Pakhawaj';
-      btn.style.backgroundColor = isPakhawajOn ? '#FCB900' : 'var(--background)';
-      btn.style.color = isPakhawajOn ? '#071D26' : 'var(--foreground)';
+      btn.className = isPakhawajOn ? 'btn btn-gold btn-sm' : 'btn btn-sm';
       if (isPakhawajOn) {
         curMatra = 0;
         nextMatraTime = ctx.currentTime + 0.05;
@@ -781,16 +871,14 @@
     }
     function setTemperament(mode) {
       temperament = mode;
-      const act = 'py-1.5 px-2 rounded-lg border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-medium text-xs cursor-pointer';
-      const inact = 'py-1.5 px-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] font-medium text-xs cursor-pointer';
-      document.getElementById('btnJI').className = mode === 'JI' ? act : inact;
-      document.getElementById('btnTET').className = mode === 'TET' ? act : inact;
-      renderRagaTable(); drawShrutiCanvas();
+      document.getElementById('btnJI').className = 'seg-btn' + (mode === 'JI' ? ' active' : '');
+      document.getElementById('btnTET').className = 'seg-btn' + (mode === 'TET' ? ' active' : '');
+      renderRagaTable(); renderSwarMandal(); drawShrutiCanvas();
     }
     function onRagaChange() {
       const r = RAGAS[document.getElementById('selRaga').value];
       document.getElementById('selStr1').value = r.str1;
-      updateTanpuraUI(); renderRagaTable(); drawShrutiCanvas();
+      updateTanpuraUI(); renderRagaTable(); renderSwarMandal(); drawShrutiCanvas();
     }
     function updateTanpuraUI() {
       const s1 = document.getElementById('selStr1').value;
@@ -805,9 +893,10 @@
       document.getElementById('lblLaya').textContent = `${v} BPM (${v < 55 ? 'Vilambit' : v < 110 ? 'Madhya' : 'Drut'})`;
     }
 
+    // --- 6. LIVE 22-SHRUTI PITCH TRACKER ---
     let micStream = null, analyser = null, micBuf = null, isMicOn = false;
     let isSimAalap = false, simOsc = null, simGain = null, simPhase = 0;
-    const pitchHistory = new Array(130).fill(null);
+    const pitchHistory = new Array(140).fill(null);
 
     async function toggleMic() {
       initAudio();
@@ -818,6 +907,9 @@
         return;
       }
       try {
+        if (navigator.audioSession) {
+          try { navigator.audioSession.type = 'play-and-record'; } catch (_) {}
+        }
         micStream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
         });
@@ -893,7 +985,7 @@
       if (hz) {
         const relCents = 1200 * Math.log2(hz / getSaHz());
         pitchHistory.push(relCents);
-        if (pitchHistory.length > 130) pitchHistory.shift();
+        if (pitchHistory.length > 140) pitchHistory.shift();
         let best = null, minDiff = 9999;
         [-1200, 0, 1200].forEach(octC => {
           raga.notes.forEach(k => {
@@ -909,11 +1001,11 @@
           const err = Math.round(minDiff);
           const el = document.getElementById('lblDetCents');
           el.textContent = `${err > 0 ? '+' : ''}${err} cents ${Math.abs(err) <= 9 ? '✓ Pure Shruti' : ''}`;
-          el.style.color = Math.abs(err) <= 9 ? 'var(--success)' : 'var(--warning)';
+          el.style.color = Math.abs(err) <= 9 ? '#00d084' : '#fcb900';
         }
       } else if (isMicOn || isSimAalap) {
         pitchHistory.push(null);
-        if (pitchHistory.length > 130) pitchHistory.shift();
+        if (pitchHistory.length > 140) pitchHistory.shift();
       }
       if (!document.getElementById('panel-shruti').classList.contains('hidden')) drawShrutiCanvas();
       requestAnimationFrame(updatePitchFrame);
@@ -923,46 +1015,39 @@
       const cvs = document.getElementById('shrutiCanvas');
       if (!cvs) return;
       const g = cvs.getContext('2d'), W = cvs.width, H = cvs.height;
-      const styles = getComputedStyle(document.documentElement);
-      const fg = styles.getPropertyValue('--foreground').trim() || '#e5e7eb';
-      const muted = styles.getPropertyValue('--muted-foreground').trim() || '#9ca3af';
-      const border = styles.getPropertyValue('--border').trim() || '#374151';
-
       g.clearRect(0, 0, W, H);
       const minC = -350, maxC = 1350;
       const yOf = c => H - 18 - ((c - minC) / (maxC - minC)) * (H - 36);
       const raga = RAGAS[document.getElementById('selRaga').value];
-      g.font = '12px monospace';
+      g.font = '12px ui-monospace, monospace';
       [-1200, 0, 1200].forEach(octC => {
         raga.notes.forEach(k => {
           const c = swaraCents(k) + octC;
           if (c < minC || c > maxC) return;
           const y = yOf(c), isSaPa = k === 'Sa' || k === 'Pa';
-          g.strokeStyle = isSaPa ? '#FCB900' : border;
-          g.globalAlpha = isSaPa ? 0.65 : 0.6;
-          g.lineWidth = isSaPa ? 1.5 : 1;
-          g.beginPath(); g.moveTo(76, y); g.lineTo(W - 10, y); g.stroke();
-          g.globalAlpha = 1;
-          g.fillStyle = isSaPa ? fg : muted;
+          g.strokeStyle = isSaPa ? 'rgba(252,185,0,0.62)' : 'rgba(40,100,125,0.6)';
+          g.lineWidth = isSaPa ? 1.6 : 1;
+          g.beginPath(); g.moveTo(84, y); g.lineTo(W - 10, y); g.stroke();
+          g.fillStyle = isSaPa ? '#faf8f2' : '#9cc2ce';
           const suffix = octC < 0 ? '̣' : octC > 0 ? '̇' : '';
-          g.fillText(`${k}${suffix} (${SWARAS[k].num}/${SWARAS[k].den})`, 6, y + 4);
+          g.fillText(`${SWARAS[k].short}${suffix} (${SWARAS[k].num}/${SWARAS[k].den})`, 8, y + 4);
         });
       });
 
-      g.strokeStyle = '#CF2E2E';
-      g.lineWidth = 2.6;
+      g.strokeStyle = '#cf2e2e';
+      g.lineWidth = 2.8;
       g.beginPath();
       let started = false;
       for (let i = 0; i < pitchHistory.length; i++) {
         const val = pitchHistory[i];
         if (val === null || val < minC || val > maxC) { started = false; continue; }
-        const x = 80 + (i / (pitchHistory.length - 1)) * (W - 96), y = yOf(val);
+        const x = 88 + (i / (pitchHistory.length - 1)) * (W - 102), y = yOf(val);
         if (!started) { g.moveTo(x, y); started = true; } else g.lineTo(x, y);
       }
       g.stroke();
     }
-    window.addEventListener('themechange', drawShrutiCanvas);
 
+    // --- 7. SADHANA PACER & CROSS-PLATFORM RECORDER ---
     const RIYAAZ_TIPS = [
       'Gundecha Brothers Kharaj Sadhana: Sustain Mandra Sạ, Nị, Dhạ, and Pạ every morning without forcing volume, letting chest resonance dissolve into the Kharaj string.',
       'Open Aakar Voice Culture: As taught by Padma Shri Gundecha Brothers, inhale silently (4s), intonate open natural Aakar locked to Shadja (14s), and rest in attentive listening (4s).',
@@ -978,7 +1063,9 @@
     }, 1000);
 
     function selectRiyaazMode(idx) {
-      for (let i = 0; i < 4; i++) document.getElementById(`rmode-${i}`).style.borderColor = i === idx ? '#FCB900' : 'var(--border)';
+      for (let i = 0; i < 4; i++) {
+        document.getElementById(`rmode-${i}`).className = 'mode-card' + (i === idx ? ' selected' : '');
+      }
       document.getElementById('lblRiyaazTip').textContent = RIYAAZ_TIPS[idx];
     }
 
@@ -1014,21 +1101,35 @@
       if (!isPlaying) toggleMasterPlay();
       if (!isRecording) {
         recChunks = [];
-        try { mediaRecorder = new MediaRecorder(recDest.stream); } catch (e) { return; }
+        try {
+          if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+            recMime = 'audio/webm;codecs=opus';
+          } else if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/mp4')) {
+            recMime = 'audio/mp4';
+          } else {
+            recMime = '';
+          }
+          mediaRecorder = recMime ? new MediaRecorder(recDest.stream, { mimeType: recMime }) : new MediaRecorder(recDest.stream);
+        } catch (e) { return; }
         mediaRecorder.ondataavailable = ev => { if (ev.data.size > 0) recChunks.push(ev.data); };
         mediaRecorder.onstop = () => {
-          const blob = new Blob(recChunks, { type: 'audio/webm' });
+          const ext = recMime.includes('mp4') ? 'm4a' : 'webm';
+          const blob = new Blob(recChunks, { type: recMime || 'audio/webm' });
           const url = URL.createObjectURL(blob);
           document.getElementById('recAudio').src = url;
-          document.getElementById('recDownload').href = url;
+          const dl = document.getElementById('recDownload');
+          dl.href = url;
+          dl.download = `dmf-dhrupad-riyaaz.${ext}`;
           document.getElementById('recordingBox').classList.remove('hidden');
         };
         mediaRecorder.start();
         isRecording = true;
+        document.getElementById('recDot').classList.add('active');
         document.getElementById('recLabel').textContent = 'Stop Recording';
       } else {
         mediaRecorder.stop();
         isRecording = false;
+        document.getElementById('recDot').classList.remove('active');
         document.getElementById('recLabel').textContent = 'Record Riyaaz';
       }
     }
@@ -1043,8 +1144,7 @@
       r.notes.forEach(k => {
         const s = SWARAS[k];
         const tr = document.createElement('tr');
-        tr.className = 'border-b border-[var(--border)]';
-        tr.innerHTML = `<td class="py-1.5 pr-2 font-medium">${s.name}</td><td class="py-1.5 px-2 font-mono">${s.num}/${s.den}</td><td class="py-1.5 px-2 font-mono">${swaraCents(k).toFixed(1)} c</td><td class="py-1.5 pl-2 text-right font-mono">${swaraHz(k, 0).toFixed(2)} Hz</td>`;
+        tr.innerHTML = `<td style="font-weight:600;">${s.name}</td><td class="mono">${s.num}/${s.den}</td><td class="mono">${swaraCents(k).toFixed(1)} c</td><td class="mono" style="text-align:right;color:var(--gold);font-weight:600;">${swaraHz(k, 0).toFixed(2)} Hz</td>`;
         tbody.appendChild(tr);
       });
     }
@@ -1052,9 +1152,7 @@
     function switchTab(id) {
       ['studio', 'shruti', 'riyaaz'].forEach(t => {
         document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== id);
-        document.getElementById(`tab-${t}`).className = t === id
-          ? 'px-3.5 py-1.5 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer'
-          : 'px-3.5 py-1.5 rounded-lg font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer';
+        document.getElementById(`tab-${t}`).className = 'tab-btn' + (t === id ? ' active' : '');
       });
       if (id === 'shruti') drawShrutiCanvas();
     }
