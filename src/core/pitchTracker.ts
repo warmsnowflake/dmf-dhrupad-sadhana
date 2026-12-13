@@ -74,7 +74,7 @@ export function estimateVocalPitchNSDF(
 
   const minLag = Math.max(2, Math.floor(sampleRate / maxHz));
   const maxLag = Math.min(Math.floor(buffer.length * 0.55), Math.ceil(sampleRate / minHz));
-  const windowSize = Math.min(1024, buffer.length - maxLag - 1);
+  const windowSize = Math.min(1800, buffer.length - maxLag - 1);
   if (windowSize <= 32 || maxLag <= minLag + 2) return null;
 
   const nsdf = new Float32Array(maxLag + 2);

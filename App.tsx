@@ -66,11 +66,11 @@ export default function App() {
   const [fragments, setFragments] = useState<BandishFragmentItem[]>([
     {
       id: 'frag-1',
-      ragaId: 'bhupali',
-      title: 'Sthayi Fragment 1 (Guruji WhatsApp Clip)',
+      ragaId: 'charukeshi',
+      title: 'Bhajo Re Ram Naam (Raga Charukeshi • C#)',
       loopMode: 'loop',
-      lyrics: 'तू ही सूर्य तू ही चन्द्र',
-      sargam: 'Sa Re Ga — | Pa Dha Sȧ — | Dha Pa Ga Re | Sa — — —',
+      lyrics: 'Bha-jo-o re-e-e\nra-aa-m na-aa-m.',
+      sargam: 'dha - ni - sa - re - re - re\nga - ma - re re - re - sa',
     },
   ]);
 

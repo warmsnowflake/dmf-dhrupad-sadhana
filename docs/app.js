@@ -872,12 +872,15 @@ function buildWavBlobFromMelody(notesSeq, baseSaHz, beatDurSec = 0.36) {
 
 async function addBhajoReExampleClip() {
   const cSharpSa = 138.59;
-  // Ground-truth example Bandish:
+  // Ground-truth Raga Charukeshi example Bandish:
   // Lyrics: "Bha-jo-o re-e-e\nra-aa-m na-aa-m."
   // Sargam (C#): "dha - ni - sa - re - re - re\nga - ma - re re- re -sa"
+  // In Raga Charukeshi, Mandra dha & ni are Komal (d1 = 128/81, n1 = 16/9), Poorvang is Shuddha (R2, G1, M1)
+  document.getElementById('selRaga').value = 'charukeshi';
+  onRagaChange();
   const score = [
-    ['D2', -1, 2, 0.01],
-    ['N1', -1, 2, 0.01],
+    ['d1', -1, 2, 0.01],
+    ['n1', -1, 2, 0.01],
     ['Sa',  0, 2, 0.01],
     ['R2',  0, 2, 0.01],
     ['R2',  0, 2, 0.01],
@@ -893,9 +896,9 @@ async function addBhajoReExampleClip() {
   const clip = {
     id: 'clip-bhajo-' + Date.now(),
     category: 'bandish',
-    ragaId: document.getElementById('selRaga').value,
+    ragaId: 'charukeshi',
     section: 'Sthayi',
-    title: 'Bhajo Re Ram Naam (C# Example Bandish)',
+    title: 'Bhajo Re Ram Naam (Raga Charukeshi • C#)',
     blob,
     mimeType: 'audio/wav',
     loopMode: 'loop',
@@ -1106,7 +1109,7 @@ function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 880, rmsGate = 0.011) {
 
   const minLag = Math.max(2, Math.floor(sr / maxHz));
   const maxLag = Math.min(Math.floor(buf.length * 0.55), Math.ceil(sr / minHz));
-  const win = Math.min(1024, buf.length - maxLag - 1);
+  const win = Math.min(1800, buf.length - maxLag - 1);
   if (win <= 32 || maxLag <= minLag + 2) return null;
 
   const nsdf = new Float32Array(maxLag + 2);
@@ -1177,7 +1180,7 @@ async function autoExtractSwarasForClip(clipId, rerender = true) {
   const raga = RAGAS[clip.ragaId] || RAGAS[document.getElementById('selRaga').value];
   const guruSaChoice = document.getElementById('selGuruSa')?.value || '138.59';
 
-  const frameSize = Math.min(2048, Math.max(1024, Math.floor(sr * 0.042)));
+  const frameSize = Math.min(4096, Math.max(1536, Math.floor(sr * 0.055)));
   const hopSize = Math.max(256, Math.floor(sr * 0.02)); // 20ms hop for crisp consonant dips
   const hopSec = hopSize / sr;
 
@@ -1226,7 +1229,7 @@ async function autoExtractSwarasForClip(clipId, rerender = true) {
     refSa = bestSa;
   }
 
-  // 4. 5-frame median pitch smoothing + 12-Swara recognition (never dropping ni or ma when Bhupali is active!)
+  // 4. 5-frame median pitch smoothing + 12-Swara recognition with 35c Raga gravity
   const candidatePool = Array.from(new Set([...raga.notes, ...CHROMATIC_12_KEYS]));
   const ragaSet = new Set(raga.notes);
   const rawCents = rawHz.map(hz => hz !== null ? 1200 * Math.log2(hz / refSa) : null);
@@ -1246,7 +1249,7 @@ async function autoExtractSwarasForClip(clipId, rerender = true) {
     [-1, 0, 1].forEach(oct => {
       candidatePool.forEach(sw => {
         const dist = Math.abs(cents - (swaraCents(sw) + oct * 1200));
-        const score = dist - (ragaSet.has(sw) ? 8 : 0);
+        const score = dist - (ragaSet.has(sw) ? 35 : 0);
         if (score < bestScore) { bestScore = score; bestSw = sw; bestOct = oct; }
       });
     });
@@ -1425,14 +1428,20 @@ async function renderAllClipShelves() {
 
       let bandishExtra = '';
       if (cat === 'bandish') {
+        const ragaOpts = Object.keys(RAGAS)
+          .map(rk => `<option value="${rk}" ${clip.ragaId === rk ? 'selected' : ''}>${RAGAS[rk].title}</option>`)
+          .join('');
         const pillsHtml = (clip.extractedNotes && clip.extractedNotes.length)
           ? `<div class="sargam-ribbon">${clip.extractedNotes.map((n, idx) => `<span id="swpill-${clip.id}-${idx}" class="sargam-pill mono">${n.token}</span>`).join('')}</div>`
           : '';
         bandishExtra = `
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <select class="select-input" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="updateClipField('${clip.id}', {ragaId: this.value}, false).then(() => autoExtractSwarasForClip('${clip.id}', true))">
+              ${ragaOpts}
+            </select>
             <button class="btn btn-teal btn-sm" onclick="autoExtractSwarasForClip('${clip.id}', true)">✨ Auto-Extract Swaras (DSP)</button>
             <button class="btn btn-sm" onclick="openAiTranscribeModal('${clip.id}')">✨ AI Lyrics + Swaras</button>
-            <span class="mono" style="font-size:11px;color:var(--text-muted);">Calibrated Guru Sa: ${(clip.guruSaHz || 138.6).toFixed(1)} Hz</span>
+            <span class="mono" style="font-size:11px;color:var(--text-muted);">Calibrated Sa: ${(clip.guruSaHz || 138.6).toFixed(1)} Hz</span>
           </div>
           ${pillsHtml}
           <div class="controls-2col" style="margin-bottom:0;">

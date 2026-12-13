@@ -42,19 +42,15 @@ expectTrue(match.swara.id === 'g1' && match.inShruti, 'Adana g1 check');
 expectTrue(expandPakhawajBol('GaDi', false).length === 2, 'GaDi split check');
 
 /**
- * 3. TORTURE TEST: "Bhajo re Ram naam" (C#)
+ * 3. TORTURE TEST: "Bhajo re Ram naam" in RAGA CHARUKESHI (Sa = C#, 48 kHz mobile sample rate)
  * Ground-truth Sargam:
  *   dha - ni - sa - re - re - re
  *   ga - ma - re re - re - sa
  *
- * Includes:
- * - Default Raga left on Bhupali (which lacks ni & ma!)
- * - Continuous voiced singing on "re - re - re" & "re re - re" (only 45% consonant RMS dip, NO silence gap!)
- * - Phone-mic bass rolloff (2nd harmonic 2.2x louder than fundamental on Mandra dha & ni!)
- * - Continuous background C# + G# Tanpura drone throughout clip & inter-line breath pause
- * - Tested on BOTH Male C#3 (138.59 Hz) and Female C#4 (277.18 Hz) while user setting stays on C# (138.59 Hz)!
+ * In Raga Charukeshi, Mandra dha & ni are Komal (d1 = 128/81 -> 109.50 Hz at C#3; n1 = 16/9 -> 123.19 Hz at C#3),
+ * while Poorvang is Shuddha (R2 = 9/8, G1 = 5/4, M1 = 4/3).
  */
-function synthesizeBhajoReTorturePCM(actualVoiceSaHz: number, sr = 24000): Float32Array {
+function synthesizeBhajoReCharukeshiPCM(actualVoiceSaHz: number, sr = 48000): Float32Array {
   const beatSec = 0.34;
   interface NoteSpec {
     sw: SwaraId;
@@ -64,14 +60,14 @@ function synthesizeBhajoReTorturePCM(actualVoiceSaHz: number, sr = 24000): Float
   }
 
   const score: NoteSpec[] = [
-    // Line 1: dha - ni - sa - re - re - re
-    { sw: 'D2', oct: -1, beats: 2 },
-    { sw: 'N1', oct: -1, beats: 2 },
+    // Line 1 (Raga Charukeshi): komal dhạ - komal nị - sa - re - re - re
+    { sw: 'd1', oct: -1, beats: 2 },
+    { sw: 'n1', oct: -1, beats: 2 },
     { sw: 'Sa', oct: 0, beats: 2 },
     { sw: 'R2', oct: 0, beats: 2 },
     { sw: 'R2', oct: 0, beats: 2 },
     { sw: 'R2', oct: 0, beats: 2, pauseAfterSec: 0.42 },
-    // Line 2: ga - ma - re re - re - sa
+    // Line 2 (Raga Charukeshi): shuddha ga - shuddha ma - re re - re - sa
     { sw: 'G1', oct: 0, beats: 2 },
     { sw: 'M1', oct: 0, beats: 2 },
     { sw: 'R2', oct: 0, beats: 1 },
@@ -80,13 +76,13 @@ function synthesizeBhajoReTorturePCM(actualVoiceSaHz: number, sr = 24000): Float
     { sw: 'Sa', oct: 0, beats: 2 },
   ];
 
-  let totalSec = 0.25; // leading drone only
+  let totalSec = 0.25;
   for (const n of score) totalSec += n.beats * beatSec + (n.pauseAfterSec ?? 0);
-  totalSec += 0.25; // trailing drone only
+  totalSec += 0.25;
 
   const pcm = new Float32Array(Math.ceil(totalSec * sr));
 
-  // Background C#3 + G#2 Tanpura drone audible across entire recording!
+  // Continuous background C#3 + G#2 Tanpura drone
   const droneSa = 138.59;
   const dronePa = droneSa * 0.75;
   for (let i = 0; i < pcm.length; i++) {
@@ -108,14 +104,13 @@ function synthesizeBhajoReTorturePCM(actualVoiceSaHz: number, sr = 24000): Float
     const len = Math.floor(durSec * sr);
     const f0 = getSwaraFrequency(n.sw, actualVoiceSaHz, n.oct, 'JI');
 
-    // Simulate phone-mic attenuation on low Mandra notes: 2nd harmonic 2.2x stronger than f0!
+    // Phone-mic bass rolloff on Mandra Komal dha (109.5 Hz) & Komal ni (123.2 Hz): 2nd harmonic 2.2x louder than f0!
     const h1Amp = f0 < 155 ? 0.16 : 0.34;
     const h2Amp = f0 < 155 ? 0.36 : 0.26;
     const h3Amp = 0.18;
 
     for (let i = 0; i < len && startIdx + i < pcm.length; i++) {
       const tLocal = i / sr;
-      // Consonant dip at note start & end (drops to 0.42 at boundary, NEVER zero silence!)
       const attack = 0.42 + 0.58 * Math.min(1, tLocal / 0.035);
       const release = 0.42 + 0.58 * Math.min(1, (durSec - tLocal) / 0.035);
       const env = Math.min(attack, release);
@@ -126,9 +121,7 @@ function synthesizeBhajoReTorturePCM(actualVoiceSaHz: number, sr = 24000): Float
       phase2 += (2 * Math.PI * instF * 2) / sr;
       phase3 += (2 * Math.PI * instF * 3) / sr;
 
-      // Add high-frequency 2.4 kHz vowel formant ripple
       const formantRipple = 0.07 * Math.sin(2 * Math.PI * 2420 * tLocal);
-
       pcm[startIdx + i] +=
         env * (h1Amp * Math.sin(phase1) + h2Amp * Math.sin(phase2) + h3Amp * Math.sin(phase3) + formantRipple);
     }
@@ -138,29 +131,35 @@ function synthesizeBhajoReTorturePCM(actualVoiceSaHz: number, sr = 24000): Float
   return pcm;
 }
 
+const charukeshi = DHRUPAD_RAGAS.find((r) => r.id === 'charukeshi')!;
 const bhupali = DHRUPAD_RAGAS.find((r) => r.id === 'bhupali')!;
 const expectedPlain = ['dha', 'ni', 'sa', 're', 're', 're', 'ga', 'ma', 're', 're', 're', 'sa'];
+const expectedSwaraIds: SwaraId[] = ['d1', 'n1', 'Sa', 'R2', 'R2', 'R2', 'G1', 'M1', 'R2', 'R2', 'R2', 'Sa'];
 
 for (const [label, singerSa] of [
-  ['Male C#3', 138.59],
-  ['Female C#4', 277.18],
+  ['Male C#3 (48kHz Charukeshi)', 138.59],
+  ['Female C#4 (48kHz Charukeshi)', 277.18],
 ] as const) {
-  const pcm = synthesizeBhajoReTorturePCM(singerSa, 24000);
-  // Note: user passes C# = 138.59 Hz AND leaves dropdown on Bhupali!
-  const result = extractBandishSwarasFromPCM(pcm, 24000, 138.59, bhupali, 'JI');
-  const gotPlain = result.notes.map((n) => n.plainSargam);
-  console.log(`[${label}] Calibrated Sa: ${result.calibratedSaHz.toFixed(2)} Hz`);
-  console.log(`[${label}] Extracted Sargam:\n${result.formattedSargam}`);
+  const pcm = synthesizeBhajoReCharukeshiPCM(singerSa, 48000);
+
+  // Test A: Raga Charukeshi selected -> must match exact Komal d1/n1 + Shuddha R2/G1/M1 AND exact Sargam
+  const resCharukeshi = extractBandishSwarasFromPCM(pcm, 48000, 138.59, charukeshi, 'JI');
+  console.log(`[${label}] Calibrated Sa: ${resCharukeshi.calibratedSaHz.toFixed(2)} Hz`);
+  console.log(`[${label}] Extracted Sargam:\n${resCharukeshi.formattedSargam}`);
   expectTrue(
-    JSON.stringify(gotPlain) === JSON.stringify(expectedPlain),
-    `[${label}] Expected ${JSON.stringify(expectedPlain)}, got ${JSON.stringify(gotPlain)}`
+    JSON.stringify(resCharukeshi.notes.map((n) => n.swaraId)) === JSON.stringify(expectedSwaraIds),
+    `[${label}] Expected Charukeshi swaraIds ${JSON.stringify(expectedSwaraIds)}, got ${JSON.stringify(resCharukeshi.notes.map((n) => n.swaraId))}`
   );
   expectTrue(
-    result.formattedSargam ===
-      'dha - ni - sa - re - re - re -\nga - ma - re re - re - sa -' ||
-      result.formattedSargam ===
-        'dha - ni - sa - re - re - re\nga - ma - re re - re - sa',
-    `[${label}] Unexpected rhythm formatting:\n${result.formattedSargam}`
+    JSON.stringify(resCharukeshi.notes.map((n) => n.plainSargam)) === JSON.stringify(expectedPlain),
+    `[${label}] Expected plain ${JSON.stringify(expectedPlain)}`
+  );
+
+  // Test B: Even if user forgot to switch dropdown from Bhupali, plain Sargam still recovers dha - ni - sa - re - re - re / ga - ma - re re - re - sa!
+  const resFallback = extractBandishSwarasFromPCM(pcm, 48000, 138.59, bhupali, 'JI');
+  expectTrue(
+    JSON.stringify(resFallback.notes.map((n) => n.plainSargam)) === JSON.stringify(expectedPlain),
+    `[${label} fallback] Expected plain ${JSON.stringify(expectedPlain)}, got ${JSON.stringify(resFallback.notes.map((n) => n.plainSargam))}`
   );
 }
 

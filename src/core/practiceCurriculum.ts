@@ -240,7 +240,7 @@ export function extractBandishSwarasFromPCM(
   const autoAlignSaOctave = options.autoAlignSaOctave ?? true;
 
   const filtered = prefilterVocalPCM(pcm, sampleRate);
-  const frameSize = Math.min(2048, Math.max(1024, Math.floor(sampleRate * 0.042)));
+  const frameSize = Math.min(4096, Math.max(1536, Math.floor(sampleRate * 0.055)));
   const hopSize = Math.max(256, Math.floor(sampleRate * 0.02)); // 20ms hop for consonant dip precision
   const hopSec = hopSize / sampleRate;
 
@@ -303,12 +303,12 @@ export function extractBandishSwarasFromPCM(
     const win: number[] = [];
     for (let k = -2; k <= 2; k++) {
       const v = rawCents[idx + k];
-      if (v !== null && Math.abs(v - c) < 550) win.push(v);
+      if (v !== null && v !== undefined && Math.abs(v - c) < 550) win.push(v);
     }
     return win.length > 0 ? medianOf(win) : c;
   });
 
-  // 5. Quantize each voiced frame to nearest Swara (with gentle 8c Raga preference tie-break)
+  // 5. Quantize each voiced frame to nearest Swara (35c Raga gravity suppresses meend chromatic glitches while still allowing >50c out-of-raga notes)
   interface QuantizedFrame {
     frameIndex: number;
     timeSec: number;
@@ -329,8 +329,7 @@ export function extractBandishSwarasFromPCM(
       for (const sw of candidatePool) {
         const target = getSwaraCents(sw, temperament) + oct * 1200;
         const dist = Math.abs(cents - target);
-        // Gentle 8-cent preference for Raga swaras ONLY when competing Komal/Shuddha variants are both close
-        const score = dist - (ragaSet.has(sw) ? 8 : 0);
+        const score = dist - (ragaSet.has(sw) ? 35 : 0);
         if (score < bestScore) {
           bestScore = score;
           bestSwara = sw;

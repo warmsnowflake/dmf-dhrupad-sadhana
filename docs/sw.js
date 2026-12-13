@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmf-dhrupad-sadhana-v3';
+const CACHE_NAME = 'dmf-dhrupad-sadhana-v4';
 const ASSETS = [
   './',
   './index.html',
