@@ -49,20 +49,26 @@
     <!-- Persistent Adhara Shadja (Sa), Curriculum Raga & 22-Shruti Bar -->
     <section class="card global-bar" aria-label="Pitch and Raga Configuration">
       <div>
-        <label for="selSa" class="field-label"><span>Adhara Shadja (Student Sa)</span></label>
+        <label for="selSa" class="field-label"><span>Adhara Shadja (All Scales G2–C4)</span></label>
         <select id="selSa" class="select-input" onchange="onSaChange()">
           <option value="98.00">G2 — Low Male Kharaj (98.0 Hz)</option>
-          <option value="110.00">A2 — Male Bass (110.0 Hz)</option>
-          <option value="123.47">B2 — Male Low (123.5 Hz)</option>
-          <option value="130.81" selected>C3 — Safed 1 Male • Manual Tanpura C (130.8 Hz)</option>
-          <option value="138.59">C#3 — Kali 1 Male Dhrupad (138.6 Hz)</option>
+          <option value="103.83">G#2 — Low Male Kali 4 (103.8 Hz)</option>
+          <option value="110.00">A2 — Male Bass Safed 6 (110.0 Hz)</option>
+          <option value="116.54">A#2 — Male Bass Kali 5 (116.5 Hz)</option>
+          <option value="123.47">B2 — Male Low Safed 7 (123.5 Hz)</option>
+          <option value="130.81">C3 — Safed 1 Male (130.8 Hz)</option>
+          <option value="138.59" selected>C#3 — Kali 1 Male Dhrupad (138.6 Hz)</option>
           <option value="146.83">D3 — Safed 2 Male (146.8 Hz)</option>
           <option value="155.56">D#3 — Kali 2 Male (155.6 Hz)</option>
-          <option value="164.81">E3 — Safed 3 Male/Inst (164.8 Hz)</option>
+          <option value="164.81">E3 — Safed 3 Male / Inst (164.8 Hz)</option>
+          <option value="174.61">F3 — Safed 4 High Male / Low Female (174.6 Hz)</option>
+          <option value="185.00">F#3 — Kali 3 Low Female (185.0 Hz)</option>
           <option value="196.00">G3 — Safed 5 Female (196.0 Hz)</option>
-          <option value="207.65">G#3 — Kali 4 Female • Manual Tanpura G# (207.7 Hz)</option>
+          <option value="207.65">G#3 — Kali 4 Female Dhrupad (207.7 Hz)</option>
           <option value="220.00">A3 — Safed 6 Female (220.0 Hz)</option>
           <option value="233.08">A#3 — Kali 5 Female (233.1 Hz)</option>
+          <option value="246.94">B3 — Safed 7 Female (246.9 Hz)</option>
+          <option value="261.63">C4 — Safed 1 High Female (261.6 Hz)</option>
         </select>
       </div>
 
@@ -83,7 +89,7 @@
       <div>
         <label for="rngFine" class="field-label">
           <span>Fine Shruti Offset</span>
-          <span id="lblFine" class="mono">0 c • 130.8 Hz</span>
+          <span id="lblFine" class="mono">0 c • 138.6 Hz</span>
         </label>
         <input id="rngFine" type="range" min="-50" max="50" value="0" oninput="onFineChange()" />
       </div>
@@ -97,33 +103,24 @@
       </div>
     </section>
 
-    <!-- Mukund Dev Real Acoustic Manual Tanpura Bar -->
-    <section id="tanpuraSourceBar" class="card" style="padding:10px 14px;" aria-label="Manual Tanpura Drone Source">
+    <!-- All-Scale Acoustic Miraj Manual Tanpura Bar -->
+    <section id="tanpuraSourceBar" class="card" style="padding:10px 14px;" aria-label="Manual Tanpura Character">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
         <div style="flex:1;min-width:250px;">
           <label for="selTanpuraSource" class="field-label">
-            <span>Acoustic Tanpura Drone Source (Shri Mukund Dev Sahoo)</span>
+            <span>Acoustic Manual Tanpura Character (All 12 Scales • 100% Offline)</span>
           </label>
           <select id="selTanpuraSource" class="select-input" onchange="onTanpuraSourceChange(this.value)">
-            <option value="yt:YGBl-cuPQB4" selected>🎥 Mukund Dev Manual Tanpura — C (Sa–Pa) [YouTube]</option>
-            <option value="yt:oT9g-tnuMZY">🎥 Mukund Dev Manual Tanpura — C (Sa–Ma) [YouTube]</option>
-            <option value="yt:Yzf1ZAtLezI">🎥 Mukund Dev Manual Tanpura — G# (Sa–Pa • Female) [YouTube]</option>
-            <option value="yt:custom">🎥 Paste Custom YouTube Tanpura URL...</option>
-            <option value="audio_file">🎙️ Offline Real Tanpura Audio File (All-Scale Pitch Shift)</option>
-            <option value="synth">🪕 Offline Synthesized Jodi Tanpura (All Scales)</option>
+            <option value="meditative" selected>🪕 Manual Miraj Tanpura — Warm Meditative (Gourd &amp; Cotton Jiva)</option>
+            <option value="deep_kharaj">🪕 Deep Male Kharaj Miraj — Heavy Pital Brass &amp; Swayambhu Ga</option>
+            <option value="concert_jodi">🪕 Concert Jodi Miraj — Dual Stereo Accompaniment</option>
+            <option value="audio_file">🎙️ Custom Uploaded Tanpura Audio (.mp3/.wav/.m4a — All-Scale Pitch Shift)</option>
           </select>
-
-          <div id="boxCustomYt" class="hidden" style="margin-top:7px;">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <input id="inpCustomYtUrl" type="text" class="text-input mono" style="flex:1;min-width:190px;" value="https://youtu.be/YGBl-cuPQB4?is=amNt6Ul6NZF8ZOT8" placeholder="Paste YouTube Tanpura link or ID..." />
-              <button type="button" class="btn btn-gold btn-sm" onclick="applyCustomYoutubeTanpura()">Load Video</button>
-            </div>
-          </div>
 
           <div id="boxCustomTanpuraFile" class="hidden" style="margin-top:7px;">
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <label class="btn btn-gold btn-sm" style="cursor:pointer;">
-                + Upload Real Tanpura (.mp3/.wav/.m4a)
+                + Upload Custom Tanpura (.mp3/.wav/.m4a)
                 <input type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac" class="hidden" onchange="handleCustomTanpuraFileUpload(this)" />
               </label>
               <select id="selCustomTanpuraBaseSa" class="select-input" style="width:auto;padding:4px 8px;font-size:12px;" onchange="onCustomTanpuraBaseSaChange(this.value)">
@@ -138,12 +135,8 @@
           </div>
 
           <div id="lblTanpuraSourceStatus" style="font-size:11.5px;color:var(--text-secondary);margin-top:5px;">
-            Mukund Dev Manual Tanpura C (Sa–Pa) • Seamless loop synced to Start Manual Tanpura
+            Hand-plucked Miraj gourd &amp; cotton Jiva resonance • Works across every scale (G2–C4)
           </div>
-        </div>
-
-        <div id="ytTanpuraWrap" style="width:168px;height:95px;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:#041218;flex-shrink:0;">
-          <div id="ytTanpuraPlayer"></div>
         </div>
       </div>
     </section>
@@ -494,7 +487,7 @@
               <div class="tanpura-head">
                 <span>Right (Jodi)</span>
                 <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
-                  <input id="chkJodi" type="checkbox" checked onchange="updateTanpuraUI()" style="accent-color:var(--gold);" />
+                  <input id="chkJodi" type="checkbox" onchange="updateTanpuraUI()" style="accent-color:var(--gold);" />
                   <span>Stereo</span>
                 </label>
               </div>
@@ -531,9 +524,9 @@
             <div>
               <label for="selPluckCycle" class="field-label"><span>Pluck Cycle</span></label>
               <select id="selPluckCycle" class="select-input">
-                <option value="5" selected>5-Beat Dhrupad</option>
+                <option value="5" selected>5-Beat Manual Dhrupad</option>
                 <option value="4">4-Beat Continuous</option>
-                <option value="6">6-Beat Vilambit</option>
+                <option value="6">6-Beat Deep Vilambit</option>
               </select>
             </div>
           </div>
@@ -541,24 +534,24 @@
           <div class="sliders-stack">
             <div>
               <label for="rngTanpuraTempo" class="field-label">
-                <span>Pluck Speed &amp; Jodi Drift</span>
-                <span id="lblTanpuraTempo" class="mono">54 BPM</span>
+                <span>Manual Pluck Speed</span>
+                <span id="lblTanpuraTempo" class="mono">46 BPM</span>
               </label>
-              <input id="rngTanpuraTempo" type="range" min="36" max="92" value="54" oninput="document.getElementById('lblTanpuraTempo').textContent=this.value+' BPM'" />
+              <input id="rngTanpuraTempo" type="range" min="32" max="88" value="46" oninput="document.getElementById('lblTanpuraTempo').textContent=this.value+' BPM'" />
             </div>
             <div>
               <label for="rngJawari" class="field-label">
-                <span>Jawari Shimmer</span>
-                <span id="lblJawari" class="mono">68%</span>
+                <span>Cotton Jiva (Jawari) Bloom</span>
+                <span id="lblJawari" class="mono">62%</span>
               </label>
-              <input id="rngJawari" type="range" min="15" max="100" value="68" oninput="document.getElementById('lblJawari').textContent=this.value+'%'" />
+              <input id="rngJawari" type="range" min="15" max="100" value="62" oninput="onJawariChange(this.value)" />
             </div>
             <div>
               <label for="rngTanpuraVol" class="field-label">
                 <span>Tanpura Volume</span>
-                <span id="lblTanpuraVol" class="mono">75%</span>
+                <span id="lblTanpuraVol" class="mono">78%</span>
               </label>
-              <input id="rngTanpuraVol" type="range" min="0" max="100" value="75" oninput="updateVolumes()" />
+              <input id="rngTanpuraVol" type="range" min="0" max="100" value="78" oninput="updateVolumes()" />
             </div>
           </div>
         </div>

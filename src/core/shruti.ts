@@ -159,17 +159,24 @@ export interface SaPreset {
 }
 
 export const SA_PRESETS: SaPreset[] = [
-  { label: 'G2 (Low Kharaj)', note: 'G2', hz: 98.00, register: 'Male' },
-  { label: 'A2 (Safed 6 Low)', note: 'A2', hz: 110.00, register: 'Male' },
-  { label: 'C3 (Safed 1)', note: 'C3', hz: 130.81, register: 'Male' },
+  { label: 'G2 (Low Male Kharaj)', note: 'G2', hz: 98.00, register: 'Male' },
+  { label: 'G#2 (Low Male Kali 4)', note: 'G#2', hz: 103.83, register: 'Male' },
+  { label: 'A2 (Male Bass • Safed 6)', note: 'A2', hz: 110.00, register: 'Male' },
+  { label: 'A#2 (Male Bass • Kali 5)', note: 'A#2', hz: 116.54, register: 'Male' },
+  { label: 'B2 (Male Low • Safed 7)', note: 'B2', hz: 123.47, register: 'Male' },
+  { label: 'C3 (Safed 1 • Male)', note: 'C3', hz: 130.81, register: 'Male' },
   { label: 'C#3 (Kali 1 • Male Standard)', note: 'C#3', hz: 138.59, register: 'Male' },
   { label: 'D3 (Safed 2 • Male Dhrupad)', note: 'D3', hz: 146.83, register: 'Male' },
-  { label: 'D#3 (Kali 2)', note: 'D#3', hz: 155.56, register: 'Male' },
-  { label: 'E3 (Safed 3)', note: 'E3', hz: 164.81, register: 'Instrumental' },
-  { label: 'G3 (Safed 5)', note: 'G3', hz: 196.00, register: 'Female' },
+  { label: 'D#3 (Kali 2 • Male)', note: 'D#3', hz: 155.56, register: 'Male' },
+  { label: 'E3 (Safed 3 • Male / Inst)', note: 'E3', hz: 164.81, register: 'Instrumental' },
+  { label: 'F3 (Safed 4 • High Male / Low Female)', note: 'F3', hz: 174.61, register: 'Instrumental' },
+  { label: 'F#3 (Kali 3 • Low Female)', note: 'F#3', hz: 185.00, register: 'Female' },
+  { label: 'G3 (Safed 5 • Female)', note: 'G3', hz: 196.00, register: 'Female' },
   { label: 'G#3 (Kali 4 • Female Standard)', note: 'G#3', hz: 207.65, register: 'Female' },
   { label: 'A3 (Safed 6 • Female Dhrupad)', note: 'A3', hz: 220.00, register: 'Female' },
-  { label: 'A#3 (Kali 5)', note: 'A#3', hz: 233.08, register: 'Female' },
+  { label: 'A#3 (Kali 5 • Female)', note: 'A#3', hz: 233.08, register: 'Female' },
+  { label: 'B3 (Safed 7 • Female)', note: 'B3', hz: 246.94, register: 'Female' },
+  { label: 'C4 (Safed 1 • High Female)', note: 'C4', hz: 261.63, register: 'Female' },
 ];
 
 export function computeEffectiveSaHz(baseSaHz: number, fineCents: number): number {

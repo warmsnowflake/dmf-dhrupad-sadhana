@@ -181,16 +181,25 @@ function initAudio() {
   masterBus = ctx.createGain();
   masterBus.gain.value = 0.92;
   const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -10; comp.ratio.value = 4;
+  comp.threshold.value = -10; comp.ratio.value = 3.5;
   tanpuraGain = ctx.createGain();
   pakhawajGain = ctx.createGain();
   recDest = ctx.createMediaStreamDestination();
 
-  const tumba = ctx.createBiquadFilter();
-  tumba.type = 'peaking'; tumba.frequency.value = 210; tumba.Q.value = 1.2; tumba.gain.value = 3.5;
+  // Intimate wooden Dhrupad practice-room stereo convolution reverb (84% dry + 22% warm room air)
+  const dryGain = ctx.createGain();
+  dryGain.gain.value = 0.84;
+  const wetGain = ctx.createGain();
+  wetGain.gain.value = 0.22;
+  const convolver = ctx.createConvolver();
+  convolver.buffer = buildMirajRoomImpulseBuffer(ctx);
 
-  tanpuraGain.connect(tumba);
-  tumba.connect(comp);
+  tanpuraGain.connect(dryGain);
+  tanpuraGain.connect(convolver);
+  convolver.connect(wetGain);
+  dryGain.connect(comp);
+  wetGain.connect(comp);
+
   pakhawajGain.connect(comp);
   comp.connect(masterBus);
   masterBus.connect(ctx.destination);
@@ -213,11 +222,8 @@ function updateVolumes() {
   const pv = document.getElementById('rngPakhawajVol').value;
   document.getElementById('lblTanpuraVol').textContent = tv + '%';
   document.getElementById('lblPakhawajVol').textContent = pv + '%';
-  if (tanpuraGain && ctx) tanpuraGain.gain.setTargetAtTime((tv / 100) * 0.65, ctx.currentTime, 0.04);
+  if (tanpuraGain && ctx) tanpuraGain.gain.setTargetAtTime((tv / 100) * 0.88, ctx.currentTime, 0.04);
   if (pakhawajGain && ctx) pakhawajGain.gain.setTargetAtTime((pv / 100) * 0.85, ctx.currentTime, 0.04);
-  if (ytPlayer && ytPlayerReady) {
-    try { ytPlayer.setVolume(parseInt(tv, 10)); } catch (_) {}
-  }
 }
 
 // Swar Mandal pluck
@@ -259,7 +265,201 @@ function renderSwarMandal() {
   });
 }
 
-// --- 3. JODI TANPURA & PAKHAWAJ ---
+// --- 3. PHYSICAL ACOUSTIC MIRAJ MANUAL TANPURA (ALL 12 SCALES G2..C4 • 100% OFFLINE) ---
+const MIRAJ_RENDER_SR = 24000;
+const SWAYAMBHU_PARTIALS = new Set([2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 20, 24]);
+
+const MIRAJ_VOICING_CONFIGS = {
+  meditative: {
+    title: 'Manual Miraj Tanpura (Warm Meditative)',
+    desc: 'Hand-plucked Miraj gourd warmth, velvet cotton Jiva bloom & natural room resonance',
+    jawari: 62,
+    bpm: 46,
+    jodi: false
+  },
+  deep_kharaj: {
+    title: 'Deep Male Kharaj Miraj (Heavy Pital Brass)',
+    desc: 'Enhanced lower-octave Pital brass Kharaj & Swayambhu Gandhar (5/4) overtone halo',
+    jawari: 58,
+    bpm: 44,
+    jodi: false
+  },
+  concert_jodi: {
+    title: 'Concert Jodi Miraj (Dual Stereo)',
+    desc: 'Dual Left & Right Miraj Tanpuras drifting gently across the stereo field',
+    jawari: 68,
+    bpm: 52,
+    jodi: true
+  }
+};
+
+let tanpuraSourceMode = 'meditative'; // 'meditative' | 'deep_kharaj' | 'concert_jodi' | 'audio_file'
+const mirajBufferCache = new Map();
+let jawariRebuildTimer = null;
+let customTanpuraBuffer = null, customTanpuraBaseSaHz = 130.81, customTanpuraTitle = '';
+let customSampleTimer = null, activeSampleNodes = [];
+
+function mirajBodyFormantGain(freqHz, cutoffHz, deepBoost) {
+  const lorentz = (center, bw, amp) => {
+    const d = (freqHz - center) / (bw * 0.5);
+    return amp / (1 + d * d);
+  };
+  const gourdHelmholtz = lorentz(126, 56, 0.68 * deepBoost);
+  const tabliMain = lorentz(264, 92, 0.75);
+  const woodWarmth = lorentz(538, 165, 0.52);
+  const jawariF1 = lorentz(1085, 340, 0.58);
+  const jawariF2 = lorentz(1960, 540, 0.36);
+  const base = 0.62 + gourdHelmholtz + tabliMain + woodWarmth + jawariF1 + jawariF2;
+  const r = freqHz / cutoffHz;
+  return base / (1 + r * r * r);
+}
+
+function synthesizeMirajStringPCM(freqHz, sr, stringRole, jawari, voicing) {
+  const isKharaj = stringRole === 'kharaj';
+  const f0 = stringRole === 'sa2' ? freqHz * 1.00034 : (stringRole === 'sa1' ? freqHz * 0.99992 : freqHz);
+  const durSec = isKharaj ? 10.4 : 8.8;
+  const totalSamples = Math.floor(durSec * sr);
+  const out = new Float32Array(totalSamples);
+
+  const stiffnessB = isKharaj ? 0.000115 : (stringRole === 'first' ? 0.000032 : 0.000039);
+  const pluckPos = isKharaj ? 0.212 : (stringRole === 'sa2' ? 0.178 : (stringRole === 'sa1' ? 0.196 : 0.188));
+  const deepBoost = voicing === 'deep_kharaj' ? 1.32 : (voicing === 'meditative' ? 1.15 : 1.0);
+  const jawariScale = voicing === 'meditative' ? jawari * 0.88 : jawari;
+  const cutoffHz = 1850 + jawariScale * 1650;
+  const maxPartialHz = Math.min(4400, sr * 0.42);
+  const maxPartials = isKharaj ? 26 : 22;
+
+  const BLOCK = 256;
+  const numBlocks = Math.ceil(totalSamples / BLOCK);
+  const blockDt = BLOCK / sr;
+
+  // Soft fingertip flesh touch on wooden Tabli (0..24ms, warm low-mid, zero pick click)
+  const touchSamples = Math.min(totalSamples, Math.floor(0.026 * sr));
+  for (let i = 0; i < touchSamples; i++) {
+    const t = i / sr;
+    const env = Math.sin(Math.PI * Math.min(1, t / 0.006)) * Math.exp(-t / 0.0075);
+    out[i] += 0.014 * env * (Math.sin(2 * Math.PI * 172 * t) + 0.55 * Math.sin(2 * Math.PI * 286 * t));
+  }
+
+  const baseTau0 = isKharaj ? 7.4 : 6.1;
+
+  for (let k = 1; k <= maxPartials; k++) {
+    const fk = k * f0 * Math.sqrt(1 + stiffnessB * k * k);
+    if (fk >= maxPartialHz) break;
+
+    const bodyGain = mirajBodyFormantGain(fk, cutoffHz, deepBoost);
+    const consonanceBoost = SWAYAMBHU_PARTIALS.has(k) ? 1.26 : 0.88;
+
+    const fingerSpatial = (Math.abs(Math.sin(k * Math.PI * pluckPos)) + 0.16) / Math.pow(k, 1.52);
+    const fingerRoll = 1 / (1 + 0.085 * (k - 1) * (k - 1));
+    const directWeight = fingerSpatial * fingerRoll * (isKharaj && k === 1 ? 0.82 : (isKharaj && (k === 2 || k === 3 || k === 5) ? 1.25 : 1.0));
+
+    const jivaBand = k < 2 ? 0 : (k === 2 ? 0.22 : Math.pow(Math.min(1, (k - 1) / 5), 1.2) / Math.pow(k, 0.78));
+    const jivaWeight = jivaBand * (0.22 + 0.95 * jawariScale) * consonanceBoost;
+
+    const partialAmpScale = bodyGain * consonanceBoost;
+    if (partialAmpScale * (directWeight + jivaWeight) < 0.00025) continue;
+
+    const directTau = baseTau0 / (1 + 0.095 * Math.pow(k - 1, 1.12));
+    const tPeak = 0.14 + 0.068 * Math.pow(Math.max(0, k - 2), 0.92);
+    const jivaDecayTau = (isKharaj ? 5.6 : 4.6) / (1 + 0.072 * Math.max(0, k - 3));
+
+    const precessHz = 0.26 + 0.043 * k + (stringRole === 'sa2' ? 0.03 : 0);
+    const precessDepth = k <= 2 ? 0.04 : Math.min(0.24, 0.07 + 0.014 * k);
+    const initPhase = ((k * 1.6180339 + (stringRole === 'sa2' ? 0.7 : 0.1)) % 1) * 2 * Math.PI;
+    const precessPhase = (k * 2.39996) % (2 * Math.PI);
+
+    const w = (2 * Math.PI * fk) / sr;
+    const twoCosW = 2 * Math.cos(w);
+    let y1 = Math.sin(initPhase - w);
+    let y2 = Math.sin(initPhase - 2 * w);
+
+    const evalEnv = (t) => {
+      const attack = 1 - Math.exp(-t / 0.0105);
+      const directEnv = directWeight * attack * Math.exp(-t / directTau);
+      let jivaEnv = 0;
+      if (jivaWeight > 0 && t > 0.004) {
+        const u = t / tPeak;
+        const bloom = Math.pow(u * Math.exp(1 - u), 1.32);
+        const tail = (1 - Math.exp(-t / (0.55 * tPeak))) * Math.exp(-t / jivaDecayTau);
+        jivaEnv = jivaWeight * (0.58 * bloom + 0.42 * tail);
+      }
+      const precess = 1 + precessDepth * Math.sin(2 * Math.PI * precessHz * t + precessPhase);
+      return partialAmpScale * (directEnv + jivaEnv) * precess;
+    };
+
+    let envCur = evalEnv(0);
+    let sampleIdx = 0;
+    for (let b = 0; b < numBlocks; b++) {
+      const nextT = (b + 1) * blockDt;
+      const envNext = evalEnv(nextT);
+      if (envCur < 8e-5 && envNext < 8e-5 && nextT > tPeak * 2) break;
+      const blockLen = Math.min(BLOCK, totalSamples - sampleIdx);
+      const dEnv = (envNext - envCur) / blockLen;
+      let env = envCur;
+      for (let i = 0; i < blockLen; i++) {
+        const y0 = twoCosW * y1 - y2;
+        y2 = y1;
+        y1 = y0;
+        out[sampleIdx + i] += y0 * env;
+        env += dEnv;
+      }
+      envCur = envNext;
+      sampleIdx += blockLen;
+    }
+  }
+
+  let peak = 0;
+  for (let i = 0; i < totalSamples; i++) {
+    const a = Math.abs(out[i]);
+    if (a > peak) peak = a;
+  }
+  const targetPeak = isKharaj ? (voicing === 'deep_kharaj' ? 0.40 : 0.36) : (stringRole === 'first' ? 0.29 : 0.31);
+  const normGain = peak > 1e-6 ? targetPeak / peak : 1;
+  const fadeSamples = Math.min(totalSamples, Math.floor(0.16 * sr));
+  const fadeStart = totalSamples - fadeSamples;
+  for (let i = 0; i < totalSamples; i++) {
+    let g = normGain;
+    if (i >= fadeStart) {
+      g *= 0.5 * (1 + Math.cos(Math.PI * ((i - fadeStart) / fadeSamples)));
+    }
+    out[i] *= g;
+  }
+  return out;
+}
+
+function buildMirajRoomImpulseBuffer(audioCtx) {
+  const sr = audioCtx.sampleRate;
+  const len = Math.floor(1.35 * sr);
+  const buf = audioCtx.createBuffer(2, len, sr);
+  const L = buf.getChannelData(0);
+  const R = buf.getChannelData(1);
+
+  [[0.011, 0.26, 0.18], [0.019, 0.17, 0.25], [0.029, 0.15, -0.14], [0.043, -0.11, 0.13], [0.061, 0.09, 0.08]].forEach(([sec, gL, gR]) => {
+    const idx = Math.floor(sec * sr);
+    if (idx < len) { L[idx] += gL; R[idx] += gR; }
+  });
+
+  let seed = 1082020;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  };
+  const dt = 1 / sr;
+  const rc = 1 / (2 * Math.PI * 1500);
+  const alpha = dt / (rc + dt);
+  let lpL = 0, lpR = 0;
+  for (let i = Math.floor(0.015 * sr); i < len; i++) {
+    const t = i / sr;
+    const decay = Math.exp(-t / 0.34) * 0.16;
+    lpL += alpha * (nextRand() * decay - lpL);
+    lpR += alpha * (nextRand() * decay - lpR);
+    L[i] += lpL;
+    R[i] += lpR;
+  }
+  return buf;
+}
+
 function stringFreq(strIdx, isRight) {
   const s1L = document.getElementById('selStr1').value;
   const s1RMode = document.getElementById('selStr1R').value;
@@ -270,41 +470,60 @@ function stringFreq(strIdx, isRight) {
     return swaraHz(mapKey[chosen] || 'Pa', -1 + oct);
   }
   if (strIdx === 1) return swaraHz('Sa', 0 + oct);
-  if (strIdx === 2) return swaraHz('Sa', 0 + oct) * 1.0005;
+  if (strIdx === 2) return swaraHz('Sa', 0 + oct);
   return swaraHz('Sa', -1 + oct);
 }
 
-function pluckString(freq, time, panVal, isKharaj) {
-  if (!ctx) return;
+function getOrBuildMirajStringBuffer(strIdx, targetHz) {
+  const role = strIdx === 0 ? 'first' : (strIdx === 1 ? 'sa1' : (strIdx === 2 ? 'sa2' : 'kharaj'));
   const jawariAmt = parseFloat(document.getElementById('rngJawari').value) / 100;
-  const dur = isKharaj ? 6.4 : 5.4;
+  const jawBucket = Math.round(jawariAmt * 20);
+  const voicing = MIRAJ_VOICING_CONFIGS[tanpuraSourceMode] ? tanpuraSourceMode : 'meditative';
+  // Cache per semitone so continuous +/-50 cent fine-tuning adjusts playbackRate instantaneously!
+  const semiBucket = Math.round(12 * Math.log2(targetHz / 110));
+  const bucketHz = 110 * Math.pow(2, semiBucket / 12);
+  const key = `${role}:${semiBucket}:${jawBucket}:${voicing}`;
+
+  let entry = mirajBufferCache.get(key);
+  if (!entry) {
+    if (mirajBufferCache.size > 36) {
+      const firstKey = mirajBufferCache.keys().next().value;
+      if (firstKey) mirajBufferCache.delete(firstKey);
+    }
+    const pcm = synthesizeMirajStringPCM(bucketHz, MIRAJ_RENDER_SR, role, jawariAmt, voicing);
+    const buf = ctx.createBuffer(1, pcm.length, MIRAJ_RENDER_SR);
+    buf.getChannelData(0).set(pcm);
+    entry = { buf, baseHz: bucketHz };
+    mirajBufferCache.set(key, entry);
+  }
+  return entry;
+}
+
+function pluckString(strIdx, freq, time, panVal) {
+  if (!ctx) return;
+  const entry = getOrBuildMirajStringBuffer(strIdx, freq);
+  const src = ctx.createBufferSource();
+  src.buffer = entry.buf;
+  src.playbackRate.setValueAtTime(freq / entry.baseHz, time);
+
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.965 + Math.random() * 0.07, time);
+
   const panner = ctx.createStereoPanner();
   panner.pan.setValueAtTime(panVal, time);
+
+  src.connect(g);
+  g.connect(panner);
   panner.connect(tanpuraGain);
+  src.start(time);
+}
 
-  const osc1 = ctx.createOscillator(), g1 = ctx.createGain();
-  osc1.setPeriodicWave(bodyWave);
-  osc1.frequency.setValueAtTime(freq, time);
-  g1.gain.setValueAtTime(0.0001, time);
-  g1.gain.linearRampToValueAtTime(isKharaj ? 0.24 : 0.19, time + 0.045);
-  g1.gain.exponentialRampToValueAtTime(0.001, time + dur);
-  osc1.connect(g1); g1.connect(panner);
-  osc1.start(time); osc1.stop(time + dur + 0.05);
-
-  const osc2 = ctx.createOscillator(), jFilter = ctx.createBiquadFilter(), g2 = ctx.createGain();
-  osc2.setPeriodicWave(jawariWave);
-  osc2.frequency.setValueAtTime(freq * 1.0011, time);
-  jFilter.type = 'bandpass';
-  jFilter.Q.setValueAtTime(1.4 + jawariAmt * 1.6, time);
-  const fBase = Math.min(3200, Math.max(420, freq * (3.5 + jawariAmt * 5)));
-  jFilter.frequency.setValueAtTime(fBase * 0.65, time);
-  jFilter.frequency.exponentialRampToValueAtTime(fBase * 1.45, time + 0.75);
-  jFilter.frequency.exponentialRampToValueAtTime(fBase * 0.7, time + dur * 0.85);
-  g2.gain.setValueAtTime(0.0001, time);
-  g2.gain.linearRampToValueAtTime(0.03 + jawariAmt * 0.16, time + 0.52);
-  g2.gain.exponentialRampToValueAtTime(0.0008, time + dur * 0.95);
-  osc2.connect(jFilter); jFilter.connect(g2); g2.connect(panner);
-  osc2.start(time); osc2.stop(time + dur + 0.05);
+function onJawariChange(val) {
+  document.getElementById('lblJawari').textContent = val + '%';
+  if (jawariRebuildTimer) clearTimeout(jawariRebuildTimer);
+  jawariRebuildTimer = setTimeout(() => {
+    mirajBufferCache.clear();
+  }, 110);
 }
 
 function flashStringUI(side, strIdx, delayMs) {
@@ -312,28 +531,8 @@ function flashStringUI(side, strIdx, delayMs) {
     const el = document.getElementById(`str-${side}-${strIdx}`);
     if (!el) return;
     el.classList.add('plucked');
-    setTimeout(() => el.classList.remove('plucked'), 380);
+    setTimeout(() => el.classList.remove('plucked'), 420);
   }, Math.max(0, delayMs));
-}
-
-// --- 3A. SHRI MUKUND DEV SAHOO REAL ACOUSTIC MANUAL TANPURA (YOUTUBE + OFFLINE AUDIO LOOP) ---
-const MUKUND_YT_PRESETS = {
-  'YGBl-cuPQB4': { title: 'Mukund Dev Manual Tanpura — C (Sa–Pa)', saVal: '130.81', saHz: 130.81, str1: 'Pa' },
-  'oT9g-tnuMZY': { title: 'Mukund Dev Manual Tanpura — C (Sa–Ma)', saVal: '130.81', saHz: 130.81, str1: 'Ma' },
-  'Yzf1ZAtLezI': { title: 'Mukund Dev Manual Tanpura — G# (Sa–Pa • Female)', saVal: '207.65', saHz: 207.65, str1: 'Pa' }
-};
-
-let tanpuraSourceMode = 'youtube'; // 'youtube' | 'audio_file' | 'synth'
-let activeYtVideoId = 'YGBl-cuPQB4';
-let ytPlayer = null, ytPlayerReady = false, ytApiRequested = false, ytUnavailableFallback = false;
-let customTanpuraBuffer = null, customTanpuraBaseSaHz = 130.81, customTanpuraTitle = '';
-let customSampleTimer = null, activeSampleNodes = [];
-
-function parseYouTubeId(input) {
-  const s = (input || '').trim();
-  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
-  const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/);
-  return m ? m[1] : null;
 }
 
 function setTanpuraStatusText(msg, isWarning = false) {
@@ -344,147 +543,19 @@ function setTanpuraStatusText(msg, isWarning = false) {
 }
 
 function refreshTanpuraStatusNote() {
-  if (tanpuraSourceMode === 'youtube') {
-    if (ytUnavailableFallback) {
-      setTanpuraStatusText('Preview sandbox blocks YouTube embeds — using Offline Synth fallback (YouTube YGBl-cuPQB4 plays on the live GitHub Pages site).', true);
-      return;
-    }
-    const preset = MUKUND_YT_PRESETS[activeYtVideoId];
-    if (preset) {
-      const diffCents = Math.abs(1200 * Math.log2(getSaHz() / preset.saHz));
-      if (diffCents > 35) {
-        setTanpuraStatusText(`Note: ${preset.title} is recorded at ${preset.saHz.toFixed(1)} Hz. Select ${preset.saHz.toFixed(1)} Hz Sa, or upload an offline audio file to transpose to ${getSaHz().toFixed(1)} Hz.`, true);
-      } else {
-        setTanpuraStatusText(`${preset.title} • Gapless loop synced to Start Manual Tanpura`);
-      }
-    } else {
-      setTanpuraStatusText(`Custom YouTube Tanpura (${activeYtVideoId}) • Gapless loop active`);
-    }
-  } else if (tanpuraSourceMode === 'audio_file') {
+  if (tanpuraSourceMode === 'audio_file') {
     if (customTanpuraBuffer) {
       const shiftC = Math.round(1200 * Math.log2(getSaHz() / customTanpuraBaseSaHz));
-      setTanpuraStatusText(`Offline Real Tanpura: ${customTanpuraTitle} • Pitch-shifted ${shiftC >= 0 ? '+' : ''}${shiftC}c to ${getSaHz().toFixed(1)} Hz`);
+      setTanpuraStatusText(`Custom Tanpura Audio: ${customTanpuraTitle} • Transposed ${shiftC >= 0 ? '+' : ''}${shiftC}c to ${getSaHz().toFixed(1)} Hz`);
     } else {
-      setTanpuraStatusText('Upload a real Tanpura audio recording (.mp3/.wav/.m4a) above to loop offline across all scales.', true);
-    }
-  } else {
-    setTanpuraStatusText(`Offline Synthesized Jodi Tanpura • Pure 22-Shruti Jawari at ${getSaHz().toFixed(1)} Hz`);
-  }
-}
-
-function loadYouTubeTanpuraPlayer(videoId) {
-  const isWebHttp = location.protocol === 'http:' || location.protocol === 'https:';
-  const wrap = document.getElementById('ytTanpuraWrap');
-  if (!isWebHttp) {
-    ytUnavailableFallback = true;
-    if (wrap) wrap.classList.add('hidden');
-    refreshTanpuraStatusNote();
-    return;
-  }
-  if (wrap && tanpuraSourceMode === 'youtube') wrap.classList.remove('hidden');
-
-  if (ytPlayer && ytPlayerReady) {
-    if (isPlaying && document.getElementById('chkTanpura').checked) {
-      ytPlayer.loadVideoById({ videoId, startSeconds: 1.5 });
-      ytPlayer.unMute();
-      ytPlayer.setVolume(parseInt(document.getElementById('rngTanpuraVol').value, 10));
-    } else {
-      ytPlayer.cueVideoById({ videoId, startSeconds: 1.5 });
+      setTanpuraStatusText('Upload a custom Tanpura audio file (.mp3/.wav/.m4a) above, or choose a Manual Miraj Tanpura character.', true);
     }
     return;
   }
-
-  window.onYouTubeIframeAPIReady = function () {
-    ytUnavailableFallback = false;
-    ytPlayer = new window.YT.Player('ytTanpuraPlayer', {
-      width: '168',
-      height: '95',
-      videoId: activeYtVideoId,
-      playerVars: {
-        autoplay: 0,
-        controls: 1,
-        loop: 1,
-        playlist: activeYtVideoId,
-        playsinline: 1,
-        rel: 0,
-        modestbranding: 1,
-        iv_load_policy: 3
-      },
-      events: {
-        onReady: (ev) => {
-          ytPlayerReady = true;
-          const tv = parseInt(document.getElementById('rngTanpuraVol')?.value || '75', 10);
-          ev.target.setVolume(tv);
-          refreshTanpuraStatusNote();
-          if (isPlaying && tanpuraSourceMode === 'youtube' && document.getElementById('chkTanpura').checked) {
-            ev.target.unMute();
-            ev.target.playVideo();
-          }
-        },
-        onStateChange: (ev) => {
-          if (!window.YT) return;
-          if (ev.data === window.YT.PlayerState.ENDED && isPlaying && tanpuraSourceMode === 'youtube') {
-            ev.target.seekTo(2.0, true);
-            ev.target.playVideo();
-          } else if (ev.data === window.YT.PlayerState.PLAYING && tanpuraSourceMode === 'youtube' && !isPlaying) {
-            initAudio();
-            isPlaying = true;
-            setMasterPlayButtonUI(true);
-            requestConcertWakeLock(true);
-          } else if (
-            ev.data === window.YT.PlayerState.PAUSED &&
-            tanpuraSourceMode === 'youtube' &&
-            isPlaying &&
-            !isPakhawajOn &&
-            !isChhandSyncPlaying &&
-            !isGamakPulseOn
-          ) {
-            isPlaying = false;
-            setMasterPlayButtonUI(false);
-            requestConcertWakeLock(false);
-          }
-        },
-        onError: () => {
-          ytUnavailableFallback = true;
-          refreshTanpuraStatusNote();
-        }
-      }
-    });
-  };
-
-  if (window.YT && window.YT.Player) {
-    window.onYouTubeIframeAPIReady();
-  } else if (!ytApiRequested) {
-    ytApiRequested = true;
-    const tag = document.createElement('script');
-    tag.src = 'https://www.youtube.com/iframe_api';
-    tag.onerror = () => {
-      ytUnavailableFallback = true;
-      if (wrap) wrap.classList.add('hidden');
-      refreshTanpuraStatusNote();
-    };
-    document.head.appendChild(tag);
-  }
+  const cfg = MIRAJ_VOICING_CONFIGS[tanpuraSourceMode] || MIRAJ_VOICING_CONFIGS.meditative;
+  const s1 = document.getElementById('selStr1')?.value || 'Pa';
+  setTanpuraStatusText(`${cfg.desc} • Tuned to ${getSaHz().toFixed(1)} Hz (${s1}–Sa–Sa–Sạ)`);
 }
-
-// Pre-end gapless loop check so YouTube Tanpura never drops out at the end of the video
-setInterval(() => {
-  if (
-    isPlaying &&
-    tanpuraSourceMode === 'youtube' &&
-    ytPlayer &&
-    ytPlayerReady &&
-    document.getElementById('chkTanpura')?.checked
-  ) {
-    try {
-      const dur = ytPlayer.getDuration ? ytPlayer.getDuration() : 0;
-      const cur = ytPlayer.getCurrentTime ? ytPlayer.getCurrentTime() : 0;
-      if (dur > 12 && cur >= dur - 2.2) {
-        ytPlayer.seekTo(2.0, true);
-      }
-    } catch (_) {}
-  }
-}, 450);
 
 function stopCustomTanpuraLoop() {
   if (customSampleTimer) {
@@ -554,91 +625,37 @@ function startCustomTanpuraLoop() {
 
 function startActiveTanpuraSource() {
   if (!document.getElementById('chkTanpura').checked) return;
-  if (tanpuraSourceMode === 'youtube' && !ytUnavailableFallback) {
-    stopCustomTanpuraLoop();
-    if (ytPlayer && ytPlayerReady) {
-      try {
-        ytPlayer.unMute();
-        ytPlayer.setVolume(parseInt(document.getElementById('rngTanpuraVol').value, 10));
-        ytPlayer.playVideo();
-      } catch (_) {}
-    } else {
-      loadYouTubeTanpuraPlayer(activeYtVideoId);
-    }
-  } else if (tanpuraSourceMode === 'audio_file' && customTanpuraBuffer) {
-    if (ytPlayer && ytPlayerReady) { try { ytPlayer.pauseVideo(); } catch (_) {} }
+  if (tanpuraSourceMode === 'audio_file' && customTanpuraBuffer) {
     startCustomTanpuraLoop();
   }
 }
 
 function stopActiveTanpuraSource() {
   stopCustomTanpuraLoop();
-  if (ytPlayer && ytPlayerReady) {
-    try { ytPlayer.pauseVideo(); } catch (_) {}
-  }
 }
 
-function onTanpuraSourceChange(val) {
-  const boxYt = document.getElementById('boxCustomYt');
+function onTanpuraSourceChange(val, applyPresetSliders = true) {
   const boxFile = document.getElementById('boxCustomTanpuraFile');
-  const ytWrap = document.getElementById('ytTanpuraWrap');
-
-  if (val.startsWith('yt:')) {
-    tanpuraSourceMode = 'youtube';
-    boxFile.classList.add('hidden');
-    if (val === 'yt:custom') {
-      boxYt.classList.remove('hidden');
-      const parsed = parseYouTubeId(document.getElementById('inpCustomYtUrl').value);
-      if (parsed) activeYtVideoId = parsed;
-    } else {
-      boxYt.classList.add('hidden');
-      activeYtVideoId = val.slice(3);
-      const preset = MUKUND_YT_PRESETS[activeYtVideoId];
-      if (preset) {
-        const selSa = document.getElementById('selSa');
-        if (selSa) selSa.value = preset.saVal;
-        document.getElementById('rngFine').value = '0';
-        document.getElementById('selStr1').value = preset.str1;
-        updateTanpuraUI();
-        onFineChange();
-        renderRagaTable();
-        renderSwarMandal();
-        renderKharajLadder();
-        updateGamakLabels();
-        drawShrutiCanvas();
-      }
-    }
-    stopCustomTanpuraLoop();
-    if (ytWrap && !ytUnavailableFallback) ytWrap.classList.remove('hidden');
-    loadYouTubeTanpuraPlayer(activeYtVideoId);
-  } else if (val === 'audio_file') {
+  if (val === 'audio_file') {
     tanpuraSourceMode = 'audio_file';
-    boxYt.classList.add('hidden');
     boxFile.classList.remove('hidden');
-    if (ytWrap) ytWrap.classList.add('hidden');
-    if (ytPlayer && ytPlayerReady) { try { ytPlayer.pauseVideo(); } catch (_) {} }
     if (isPlaying) startCustomTanpuraLoop();
   } else {
-    tanpuraSourceMode = 'synth';
-    boxYt.classList.add('hidden');
+    tanpuraSourceMode = MIRAJ_VOICING_CONFIGS[val] ? val : 'meditative';
     boxFile.classList.add('hidden');
-    if (ytWrap) ytWrap.classList.add('hidden');
-    stopActiveTanpuraSource();
+    stopCustomTanpuraLoop();
+    const cfg = MIRAJ_VOICING_CONFIGS[tanpuraSourceMode];
+    if (cfg && applyPresetSliders) {
+      document.getElementById('rngJawari').value = String(cfg.jawari);
+      document.getElementById('lblJawari').textContent = cfg.jawari + '%';
+      document.getElementById('rngTanpuraTempo').value = String(cfg.bpm);
+      document.getElementById('lblTanpuraTempo').textContent = cfg.bpm + ' BPM';
+      document.getElementById('chkJodi').checked = cfg.jodi;
+      mirajBufferCache.clear();
+      updateTanpuraUI();
+    }
   }
-  localStorage.setItem('dmf_tanpura_source', val);
-  refreshTanpuraStatusNote();
-}
-
-function applyCustomYoutubeTanpura() {
-  const raw = document.getElementById('inpCustomYtUrl').value;
-  const id = parseYouTubeId(raw);
-  if (!id) {
-    setTanpuraStatusText('Please paste a valid YouTube URL or 11-character video ID.', true);
-    return;
-  }
-  activeYtVideoId = id;
-  localStorage.setItem('dmf_custom_yt_id', id);
-  loadYouTubeTanpuraPlayer(id);
+  localStorage.setItem('dmf_miraj_voicing', tanpuraSourceMode);
   refreshTanpuraStatusNote();
 }
 
@@ -681,6 +698,18 @@ async function onCustomTanpuraBaseSaChange(val) {
 }
 
 async function initTanpuraSourceOnBoot() {
+  const savedSa = localStorage.getItem('dmf_student_sa');
+  const selSa = document.getElementById('selSa');
+  if (savedSa && selSa && Array.from(selSa.options).some(o => o.value === savedSa)) {
+    selSa.value = savedSa;
+    onFineChange();
+    renderRagaTable();
+    renderSwarMandal();
+    renderKharajLadder();
+    updateGamakLabels();
+    drawShrutiCanvas();
+  }
+
   try {
     const clips = await getAllClipsFromDB();
     const savedSample = clips.find(c => c.id === '__master_tanpura_sample__');
@@ -698,28 +727,19 @@ async function initTanpuraSourceOnBoot() {
     }
   } catch (_) {}
 
-  const savedYtId = localStorage.getItem('dmf_custom_yt_id');
-  if (savedYtId) {
-    document.getElementById('inpCustomYtUrl').value = `https://youtu.be/${savedYtId}`;
-  }
-  const savedChoice = localStorage.getItem('dmf_tanpura_source') || 'yt:YGBl-cuPQB4';
+  const savedVoicing = localStorage.getItem('dmf_miraj_voicing') || 'meditative';
   const sel = document.getElementById('selTanpuraSource');
-  if (sel && Array.from(sel.options).some(o => o.value === savedChoice)) {
-    sel.value = savedChoice;
-    onTanpuraSourceChange(savedChoice);
+  if (sel && Array.from(sel.options).some(o => o.value === savedVoicing)) {
+    sel.value = savedVoicing;
+    onTanpuraSourceChange(savedVoicing, true);
   } else {
-    onTanpuraSourceChange('yt:YGBl-cuPQB4');
+    onTanpuraSourceChange('meditative', true);
   }
 }
 
 function scheduleTanpura() {
   if (!isPlaying || !ctx) return;
-  // Only pluck synthesized oscillators in 'synth' mode (or if YouTube embed is blocked by preview sandbox CSP / missing audio file)
-  const useSynthFallback =
-    tanpuraSourceMode === 'synth' ||
-    (tanpuraSourceMode === 'youtube' && ytUnavailableFallback) ||
-    (tanpuraSourceMode === 'audio_file' && !customTanpuraBuffer);
-  if (!useSynthFallback) return;
+  if (tanpuraSourceMode === 'audio_file' && customTanpuraBuffer) return;
 
   const enabled = document.getElementById('chkTanpura').checked;
   const jodiOn = document.getElementById('chkJodi').checked;
@@ -729,16 +749,20 @@ function scheduleTanpura() {
 
   while (nextPluckL < ctx.currentTime + 0.12) {
     if (enabled && idxL < 4) {
-      pluckString(stringFreq(idxL, false), nextPluckL, jodiOn ? -0.36 : 0, idxL === 3);
-      flashStringUI('L', idxL, (nextPluckL - ctx.currentTime) * 1000);
+      const humanJitter = (Math.random() - 0.5) * 0.022;
+      const tPluck = Math.max(ctx.currentTime + 0.005, nextPluckL + humanJitter);
+      pluckString(idxL, stringFreq(idxL, false), tPluck, jodiOn ? -0.32 : 0);
+      flashStringUI('L', idxL, (tPluck - ctx.currentTime) * 1000);
     }
     idxL = (idxL + 1) % cycleLen;
     nextPluckL += beatSec;
   }
   while (nextPluckR < ctx.currentTime + 0.12) {
     if (enabled && jodiOn && idxR < 4) {
-      pluckString(stringFreq(idxR, true), nextPluckR, 0.36, idxR === 3);
-      flashStringUI('R', idxR, (nextPluckR - ctx.currentTime) * 1000);
+      const humanJitter = (Math.random() - 0.5) * 0.022;
+      const tPluck = Math.max(ctx.currentTime + 0.005, nextPluckR + humanJitter);
+      pluckString(idxR, stringFreq(idxR, true), tPluck, 0.32);
+      flashStringUI('R', idxR, (tPluck - ctx.currentTime) * 1000);
     }
     idxR = (idxR + 1) % cycleLen;
     nextPluckR += beatSec * 1.022;
@@ -1753,6 +1777,7 @@ function syncEngines() {
   }
 }
 function onSaChange() {
+  localStorage.setItem('dmf_student_sa', document.getElementById('selSa').value);
   onFineChange();
   renderRagaTable();
   renderKharajLadder();

@@ -1,6 +1,9 @@
 /**
- * Hybrid Cross-Platform Audio Engine (Physical Modeling + Drop-in Studio Sample Pack)
- * Compatible with W3C Web Audio API (Expo Web) and react-native-audio-api (iOS CoreAudio & Android Oboe).
+ * Hybrid Cross-Platform Acoustic Dhrupad Audio Engine
+ * - Physical Miraj Manual Tanpura (C.V. Raman curved-bridge Jiva grazing + Tumba gourd + room IR)
+ *   across all 12 chromatic scales (G2 through C4) + continuous +/-50 cent fine tuning
+ * - Optional drop-in Studio Sample Pack override
+ * - Sa-tuned Pakhawaj Theka & Layakari engine
  */
 
 import {
@@ -18,63 +21,55 @@ import {
   type TaalDefinition,
   expandPakhawajBol,
 } from './pakhawaj.ts';
+import {
+  type MirajVoicingId,
+  buildMirajRoomImpulseChannels,
+  synthesizeMirajStringPCM,
+} from './mirajTanpura.ts';
 
-export interface StudioSampleDescriptor {
-  instrument: 'tanpura' | 'pakhawaj';
-  key: string; // e.g. 'Sa_Kharaj', 'Sa_Madhya', 'Pa', 'Dha', 'Ta'
-  recordedBaseHz: number;
-  audioBuffer: AudioBuffer;
-}
+export type { MirajVoicingId };
 
-export type TanpuraSourceMode = 'youtube_mukund_dev' | 'custom_sample' | 'synth';
-
-export interface MukundDevTanpuraRecording {
-  id: string;
-  youtubeId: string;
-  youtubeUrl: string;
+export interface MirajVoicingPreset {
+  id: MirajVoicingId;
   title: string;
-  baseSaHz: number;
-  scaleLabel: string;
-  firstString: TanpuraFirstString;
+  subtitle: string;
+  defaultJawari: number;
+  defaultBpm: number;
+  jodiDefault: boolean;
 }
 
-export const MUKUND_DEV_TANPURA_RECORDINGS: MukundDevTanpuraRecording[] = [
+export const MIRAJ_VOICING_PRESETS: MirajVoicingPreset[] = [
   {
-    id: 'mukund_c_sapa',
-    youtubeId: 'YGBl-cuPQB4',
-    youtubeUrl: 'https://youtu.be/YGBl-cuPQB4',
-    title: 'Mukund Dev Manual Tanpura — C (Sa–Pa)',
-    baseSaHz: 130.81,
-    scaleLabel: 'C3 (Safed 1)',
-    firstString: 'Pa',
+    id: 'meditative',
+    title: 'Manual Miraj Tanpura (Warm Meditative)',
+    subtitle: 'Hand-plucked Miraj gourd warmth, velvet cotton Jiva bloom & natural room resonance',
+    defaultJawari: 0.62,
+    defaultBpm: 46,
+    jodiDefault: false,
   },
   {
-    id: 'mukund_c_sama',
-    youtubeId: 'oT9g-tnuMZY',
-    youtubeUrl: 'https://youtu.be/oT9g-tnuMZY',
-    title: 'Mukund Dev Manual Tanpura — C (Sa–Ma)',
-    baseSaHz: 130.81,
-    scaleLabel: 'C3 (Safed 1)',
-    firstString: 'Ma',
+    id: 'deep_kharaj',
+    title: 'Deep Male Kharaj Miraj (Heavy Pital Brass)',
+    subtitle: 'Enhanced lower-octave brass Kharaj & Swayambhu Gandhar overtones for morning Sadhana',
+    defaultJawari: 0.58,
+    defaultBpm: 44,
+    jodiDefault: false,
   },
   {
-    id: 'mukund_gsharp_sapa',
-    youtubeId: 'Yzf1ZAtLezI',
-    youtubeUrl: 'https://youtu.be/Yzf1ZAtLezI',
-    title: 'Mukund Dev Manual Tanpura — G# (Sa–Pa • Female)',
-    baseSaHz: 207.65,
-    scaleLabel: 'G#3 (Kali 4)',
-    firstString: 'Pa',
+    id: 'concert_jodi',
+    title: 'Concert Jodi Tanpuras (Dual Stereo)',
+    subtitle: 'Left & Right Miraj Tanpuras gently drifting across the stereo stage',
+    defaultJawari: 0.68,
+    defaultBpm: 52,
+    jodiDefault: true,
   },
 ];
 
-export function parseYouTubeVideoId(urlOrId: string): string | null {
-  const trimmed = (urlOrId || '').trim();
-  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
-  const match = trimmed.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/
-  );
-  return match ? match[1] : null;
+export interface StudioSampleDescriptor {
+  instrument: 'tanpura' | 'pakhawaj';
+  key: string;
+  recordedBaseHz: number;
+  audioBuffer: AudioBuffer;
 }
 
 export interface SadhanaEngineState {
@@ -82,8 +77,7 @@ export interface SadhanaEngineState {
   isTanpuraEnabled: boolean;
   isJodiEnabled: boolean;
   isPakhawajEnabled: boolean;
-  tanpuraSourceMode: TanpuraSourceMode;
-  tanpuraYoutubeId: string;
+  mirajVoicing: MirajVoicingId;
   baseSaHz: number;
   fineCents: number;
   temperament: Temperament;
@@ -102,19 +96,18 @@ export interface SadhanaEngineState {
 export const DEFAULT_ENGINE_STATE: SadhanaEngineState = {
   isPlaying: false,
   isTanpuraEnabled: true,
-  isJodiEnabled: true,
+  isJodiEnabled: false, // Single authentic hand-plucked Manual Miraj Tanpura by default
   isPakhawajEnabled: false,
-  tanpuraSourceMode: 'youtube_mukund_dev',
-  tanpuraYoutubeId: 'YGBl-cuPQB4', // Mukund Dev Manual Tanpura C (SA-PA)
-  baseSaHz: 130.81, // C3 matching YGBl-cuPQB4 Manual Tanpura C (SA-PA)
+  mirajVoicing: 'meditative',
+  baseSaHz: 138.59, // C#3 (all 12 scales G2..C4 supported identically)
   fineCents: 0,
   temperament: 'JI',
   tanpuraString1L: 'Pa',
   tanpuraString1R: 'same',
   pluckCycleBeats: 5,
-  tanpuraBpm: 54,
-  jawariRichness: 0.68,
-  tanpuraVolume: 0.75,
+  tanpuraBpm: 46, // Meditative hand-plucked Dhrupad laya
+  jawariRichness: 0.62,
+  tanpuraVolume: 0.78,
   taalId: 'chautaal',
   pakhawajBpm: 72,
   layakari: 1,
@@ -139,9 +132,8 @@ export class DhrupadAudioEngine {
   private ctx: AudioContext | null = null;
   private tanpuraBus: GainNode | null = null;
   private pakhawajBus: GainNode | null = null;
-  private bodyWave: PeriodicWave | null = null;
-  private jawariWave: PeriodicWave | null = null;
   private sampleBank = new Map<string, StudioSampleDescriptor[]>();
+  private mirajCache = new Map<string, { buf: AudioBuffer; baseHz: number }>();
 
   private state: SadhanaEngineState = { ...DEFAULT_ENGINE_STATE };
   private callbacks: EngineCallbacks;
@@ -183,33 +175,33 @@ export class DhrupadAudioEngine {
     this.ctx = new AC();
     const comp = this.ctx.createDynamicsCompressor();
     comp.threshold.value = -10;
-    comp.ratio.value = 4;
+    comp.ratio.value = 3.5;
 
     this.tanpuraBus = this.ctx.createGain();
     this.pakhawajBus = this.ctx.createGain();
 
-    const tumbaResonator = this.ctx.createBiquadFilter();
-    tumbaResonator.type = 'peaking';
-    tumbaResonator.frequency.value = 210;
-    tumbaResonator.Q.value = 1.2;
-    tumbaResonator.gain.value = 3.5;
+    // Intimate wooden practice-room convolution reverb (82% dry + 22% room ambience)
+    const dryGain = this.ctx.createGain();
+    dryGain.gain.value = 0.84;
+    const wetGain = this.ctx.createGain();
+    wetGain.gain.value = 0.22;
 
-    this.tanpuraBus.connect(tumbaResonator);
-    tumbaResonator.connect(comp);
+    const convolver = this.ctx.createConvolver();
+    const [irL, irR] = buildMirajRoomImpulseChannels(this.ctx.sampleRate);
+    const irBuf = this.ctx.createBuffer(2, irL.length, this.ctx.sampleRate);
+    irBuf.getChannelData(0).set(irL);
+    irBuf.getChannelData(1).set(irR);
+    convolver.buffer = irBuf;
+
+    this.tanpuraBus.connect(dryGain);
+    this.tanpuraBus.connect(convolver);
+    convolver.connect(wetGain);
+    dryGain.connect(comp);
+    wetGain.connect(comp);
+
     this.pakhawajBus.connect(comp);
     comp.connect(this.ctx.destination);
 
-    const harmonics = 20;
-    const rBody = new Float32Array(harmonics);
-    const iBody = new Float32Array(harmonics);
-    const rJawari = new Float32Array(harmonics);
-    const iJawari = new Float32Array(harmonics);
-    for (let k = 1; k < harmonics; k++) {
-      iBody[k] = k <= 7 ? 1 / Math.pow(k, 1.25) : 0.05 / k;
-      iJawari[k] = k >= 3 ? Math.sin(k * 0.55) * (1 / Math.pow(k, 0.72)) : 0;
-    }
-    this.bodyWave = this.ctx.createPeriodicWave(rBody, iBody);
-    this.jawariWave = this.ctx.createPeriodicWave(rJawari, iJawari);
     this.syncGainNodes();
     return this.ctx;
   }
@@ -234,7 +226,7 @@ export class DhrupadAudioEngine {
       this.strIdxR = 0;
       this.currentMatra = 0;
       this.nextPluckL = ctx.currentTime + 0.05;
-      this.nextPluckR = ctx.currentTime + 0.28;
+      this.nextPluckR = ctx.currentTime + 0.34;
       this.nextMatraTime = ctx.currentTime + 0.05;
       if (!this.schedulerId) {
         this.schedulerId = setInterval(() => this.tickScheduler(), 35);
@@ -261,7 +253,7 @@ export class DhrupadAudioEngine {
 
   private syncGainNodes(): void {
     if (!this.ctx || !this.tanpuraBus || !this.pakhawajBus) return;
-    this.tanpuraBus.gain.setTargetAtTime(this.state.tanpuraVolume * 0.65, this.ctx.currentTime, 0.04);
+    this.tanpuraBus.gain.setTargetAtTime(this.state.tanpuraVolume * 0.88, this.ctx.currentTime, 0.04);
     this.pakhawajBus.gain.setTargetAtTime(this.state.pakhawajVolume * 0.85, this.ctx.currentTime, 0.04);
   }
 
@@ -276,14 +268,45 @@ export class DhrupadAudioEngine {
       return getSwaraFrequency(STRING1_TO_SWARA[s1], saHz, -1 + octShift, this.state.temperament);
     }
     if (stringIdx === 1) return getSwaraFrequency('Sa', saHz, octShift, this.state.temperament);
-    if (stringIdx === 2) return getSwaraFrequency('Sa', saHz, octShift, this.state.temperament) * 1.0005;
+    if (stringIdx === 2) return getSwaraFrequency('Sa', saHz, octShift, this.state.temperament);
     return getSwaraFrequency('Sa', saHz, -1 + octShift, this.state.temperament);
   }
 
-  private pluckTanpura(freqHz: number, time: number, pan: number, isKharaj: boolean): void {
-    if (!this.ctx || !this.tanpuraBus || !this.bodyWave || !this.jawariWave) return;
+  private getOrBuildMirajBuffer(stringIdx: number, targetHz: number): { buf: AudioBuffer; baseHz: number } | null {
+    if (!this.ctx) return null;
+    const role: 'first' | 'sa1' | 'sa2' | 'kharaj' =
+      stringIdx === 0 ? 'first' : stringIdx === 1 ? 'sa1' : stringIdx === 2 ? 'sa2' : 'kharaj';
+    // Quantize cache key to nearest semitone + jawari step (exact fine-cent tuning applied via playbackRate!)
+    const semiBucket = Math.round(12 * Math.log2(targetHz / 110));
+    const bucketHz = 110 * Math.pow(2, semiBucket / 12);
+    const jawBucket = Math.round(this.state.jawariRichness * 20);
+    const key = `${role}:${semiBucket}:${jawBucket}:${this.state.mirajVoicing}`;
 
-    // If a studio sample pack is loaded, prefer pitched multi-sample playback
+    let entry = this.mirajCache.get(key);
+    if (!entry) {
+      if (this.mirajCache.size > 32) {
+        const oldest = this.mirajCache.keys().next().value;
+        if (oldest) this.mirajCache.delete(oldest);
+      }
+      const pcm = synthesizeMirajStringPCM({
+        freqHz: bucketHz,
+        sampleRate: 24000,
+        stringRole: role,
+        jawari: this.state.jawariRichness,
+        voicing: this.state.mirajVoicing,
+      });
+      const buf = this.ctx.createBuffer(1, pcm.length, 24000);
+      buf.getChannelData(0).set(pcm);
+      entry = { buf, baseHz: bucketHz };
+      this.mirajCache.set(key, entry);
+    }
+    return entry;
+  }
+
+  private pluckTanpura(stringIdx: number, freqHz: number, time: number, pan: number): void {
+    if (!this.ctx || !this.tanpuraBus) return;
+    const isKharaj = stringIdx === 3;
+
     const sampleKey = isKharaj ? 'tanpura:Sa_Kharaj' : 'tanpura:Sa_Madhya';
     const samples = this.sampleBank.get(sampleKey);
     if (samples && samples.length > 0) {
@@ -299,46 +322,24 @@ export class DhrupadAudioEngine {
       return;
     }
 
-    const dur = isKharaj ? 6.4 : 5.4;
-    const jawari = this.state.jawariRichness;
+    const miraj = this.getOrBuildMirajBuffer(stringIdx, freqHz);
+    if (!miraj) return;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = miraj.buf;
+    src.playbackRate.setValueAtTime(freqHz / miraj.baseHz, time);
+
+    const g = this.ctx.createGain();
+    // Subtle human fingertip velocity variation (+/-3.5%)
+    g.gain.setValueAtTime(0.965 + Math.random() * 0.07, time);
+
     const panner = this.ctx.createStereoPanner();
     panner.pan.setValueAtTime(pan, time);
+
+    src.connect(g);
+    g.connect(panner);
     panner.connect(this.tanpuraBus);
-
-    const oscBody = this.ctx.createOscillator();
-    const gBody = this.ctx.createGain();
-    oscBody.setPeriodicWave(this.bodyWave);
-    oscBody.frequency.setValueAtTime(freqHz, time);
-    gBody.gain.setValueAtTime(0.0001, time);
-    gBody.gain.linearRampToValueAtTime(isKharaj ? 0.24 : 0.19, time + 0.045);
-    gBody.gain.exponentialRampToValueAtTime(0.001, time + dur);
-    oscBody.connect(gBody);
-    gBody.connect(panner);
-    oscBody.start(time);
-    oscBody.stop(time + dur + 0.05);
-
-    const oscJawari = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gJawari = this.ctx.createGain();
-    oscJawari.setPeriodicWave(this.jawariWave);
-    oscJawari.frequency.setValueAtTime(freqHz * 1.0011, time);
-
-    filter.type = 'bandpass';
-    filter.Q.setValueAtTime(1.4 + jawari * 1.6, time);
-    const centerHz = Math.min(3200, Math.max(420, freqHz * (3.5 + jawari * 5)));
-    filter.frequency.setValueAtTime(centerHz * 0.65, time);
-    filter.frequency.exponentialRampToValueAtTime(centerHz * 1.45, time + 0.75);
-    filter.frequency.exponentialRampToValueAtTime(centerHz * 0.7, time + dur * 0.85);
-
-    gJawari.gain.setValueAtTime(0.0001, time);
-    gJawari.gain.linearRampToValueAtTime(0.03 + jawari * 0.16, time + 0.52);
-    gJawari.gain.exponentialRampToValueAtTime(0.0008, time + dur * 0.95);
-
-    oscJawari.connect(filter);
-    filter.connect(gJawari);
-    gJawari.connect(panner);
-    oscJawari.start(time);
-    oscJawari.stop(time + dur + 0.05);
+    src.start(time);
   }
 
   private triggerAtomicStroke(stroke: AtomicStroke, time: number, velocity: number): void {
@@ -408,13 +409,13 @@ export class DhrupadAudioEngine {
     const lookahead = this.ctx.currentTime + 0.12;
     const tanpuraBeatSec = 60 / this.state.tanpuraBpm;
 
-    const useSynthPlucks = this.state.tanpuraSourceMode === 'synth';
-
     while (this.nextPluckL < lookahead) {
-      if (useSynthPlucks && this.state.isTanpuraEnabled && this.strIdxL < 4) {
+      if (this.state.isTanpuraEnabled && this.strIdxL < 4) {
         const sIdx = this.strIdxL;
-        this.pluckTanpura(this.getStringFrequency(sIdx, false), this.nextPluckL, this.state.isJodiEnabled ? -0.36 : 0, sIdx === 3);
-        const delayMs = Math.max(0, (this.nextPluckL - this.ctx.currentTime) * 1000);
+        const humanJitter = (Math.random() - 0.5) * 0.022;
+        const pluckTime = Math.max(this.ctx.currentTime + 0.005, this.nextPluckL + humanJitter);
+        this.pluckTanpura(sIdx, this.getStringFrequency(sIdx, false), pluckTime, this.state.isJodiEnabled ? -0.32 : 0);
+        const delayMs = Math.max(0, (pluckTime - this.ctx.currentTime) * 1000);
         setTimeout(() => this.callbacks.onTanpuraPluck?.('L', sIdx), delayMs);
       }
       this.strIdxL = (this.strIdxL + 1) % this.state.pluckCycleBeats;
@@ -422,10 +423,12 @@ export class DhrupadAudioEngine {
     }
 
     while (this.nextPluckR < lookahead) {
-      if (useSynthPlucks && this.state.isTanpuraEnabled && this.state.isJodiEnabled && this.strIdxR < 4) {
+      if (this.state.isTanpuraEnabled && this.state.isJodiEnabled && this.strIdxR < 4) {
         const sIdx = this.strIdxR;
-        this.pluckTanpura(this.getStringFrequency(sIdx, true), this.nextPluckR, 0.36, sIdx === 3);
-        const delayMs = Math.max(0, (this.nextPluckR - this.ctx.currentTime) * 1000);
+        const humanJitter = (Math.random() - 0.5) * 0.022;
+        const pluckTime = Math.max(this.ctx.currentTime + 0.005, this.nextPluckR + humanJitter);
+        this.pluckTanpura(sIdx, this.getStringFrequency(sIdx, true), pluckTime, 0.32);
+        const delayMs = Math.max(0, (pluckTime - this.ctx.currentTime) * 1000);
         setTimeout(() => this.callbacks.onTanpuraPluck?.('R', sIdx), delayMs);
       }
       this.strIdxR = (this.strIdxR + 1) % this.state.pluckCycleBeats;

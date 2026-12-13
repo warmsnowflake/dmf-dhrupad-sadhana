@@ -1,0 +1,260 @@
+/**
+ * Physical Acoustic Miraj Manual Tanpura Synthesizer (All 12 Scales + Continuous Fine Cents)
+ *
+ * Models a hand-plucked Male/Female Dhrupad Miraj Tanpura (C.V. Raman curved-bridge Jiva grazing):
+ * 1. Stiff steel (Pa/Ma/Ni & Joda Sa) and heavy Pital brass (Kharaj Sạ) dispersive partials
+ * 2. Soft human fingertip release at xp ~ 0.185..0.212 + subtle wooden Tabli touch resonance
+ * 3. Parabolic horn bridge + cotton Jiva thread time-delayed upward harmonic bloom (k = 3..26)
+ * 4. Dual-polarization elliptical string precession (0.3–1.2 Hz organic meditative shimmer)
+ * 5. 5-mode seasoned Miraj Tumba gourd & Toon-wood Tabli body transfer curve
+ */
+
+export const MIRAJ_RENDER_SAMPLE_RATE = 24000;
+
+export type MirajVoicingId = 'meditative' | 'deep_kharaj' | 'concert_jodi';
+
+export interface MirajStringRenderSpec {
+  freqHz: number;
+  sampleRate: number;
+  stringRole: 'first' | 'sa1' | 'sa2' | 'kharaj';
+  jawari: number; // 0.15 .. 1.0
+  voicing?: MirajVoicingId;
+}
+
+function bodyFormantGain(freqHz: number, cutoffHz: number, deepKharajBoost: number): number {
+  const lorentz = (center: number, bw: number, amp: number) => {
+    const d = (freqHz - center) / (bw * 0.5);
+    return amp / (1 + d * d);
+  };
+  // 5-band Miraj gourd (Tumba) + Toon/Cedar wood soundboard (Tabli) acoustic transfer curve
+  const gourdHelmholtz = lorentz(126, 56, 0.68 * deepKharajBoost);
+  const tabliMain = lorentz(264, 92, 0.75);
+  const woodWarmth = lorentz(538, 165, 0.52);
+  const jawariFormant1 = lorentz(1085, 340, 0.58);
+  const jawariFormant2 = lorentz(1960, 540, 0.36);
+
+  const base = 0.62 + gourdHelmholtz + tabliMain + woodWarmth + jawariFormant1 + jawariFormant2;
+  const ratio = freqHz / cutoffHz;
+  const woodRollOff = 1 / (1 + ratio * ratio * ratio);
+  return base * woodRollOff;
+}
+
+const SWAYAMBHU_CONSONANT_PARTIALS = new Set<number>([2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 20, 24]);
+
+export function synthesizeMirajStringPCM(spec: MirajStringRenderSpec): Float32Array {
+  const { sampleRate: sr, stringRole } = spec;
+  const voicing = spec.voicing ?? 'meditative';
+  const jawari = Math.min(1, Math.max(0.12, spec.jawari));
+  const isKharaj = stringRole === 'kharaj';
+
+  // Micro-detuning between twin Joda Sa strings creates authentic bridge coupling pulse (~0.3 Hz)
+  const f0 =
+    stringRole === 'sa2'
+      ? spec.freqHz * 1.00034
+      : stringRole === 'sa1'
+      ? spec.freqHz * 0.99992
+      : spec.freqHz;
+
+  const durSec = isKharaj ? 10.4 : 8.8;
+  const totalSamples = Math.floor(durSec * sr);
+  const out = new Float32Array(totalSamples);
+
+  // Wire stiffness B (thick Pital brass Kharaj vs fine Miraj steel wires) & fingertip pluck point xp
+  const stiffnessB = isKharaj ? 0.000115 : stringRole === 'first' ? 0.000032 : 0.000039;
+  const pluckPos =
+    stringRole === 'kharaj'
+      ? 0.212
+      : stringRole === 'sa2'
+      ? 0.178
+      : stringRole === 'sa1'
+      ? 0.196
+      : 0.188;
+
+  const deepBoost = voicing === 'deep_kharaj' ? 1.32 : voicing === 'meditative' ? 1.15 : 1.0;
+  const jawariScale = voicing === 'meditative' ? jawari * 0.88 : jawari;
+  const cutoffHz = 1850 + jawariScale * 1650;
+  const maxPartialHz = Math.min(4400, sr * 0.42);
+  const maxPartials = isKharaj ? 26 : 22;
+
+  const BLOCK = 256;
+  const numBlocks = Math.ceil(totalSamples / BLOCK);
+  const blockDt = BLOCK / sr;
+
+  // 1. Subtle warm wood-Tabli fingertip release presence (0..24ms, low-mid only, zero sharp click)
+  const touchSamples = Math.min(totalSamples, Math.floor(0.026 * sr));
+  for (let i = 0; i < touchSamples; i++) {
+    const t = i / sr;
+    const env = Math.sin(Math.PI * Math.min(1, t / 0.006)) * Math.exp(-t / 0.0075);
+    out[i] +=
+      0.014 *
+      env *
+      (Math.sin(2 * Math.PI * 172 * t) + 0.55 * Math.sin(2 * Math.PI * 286 * t));
+  }
+
+  // 2. Render each dispersive physical partial via 64-bit double 2nd-order digital oscillator
+  //    with C.V. Raman cotton-Jiva delayed upward bloom & dual-polarization precession
+  const baseTau0 = isKharaj ? 7.4 : 6.1;
+
+  for (let k = 1; k <= maxPartials; k++) {
+    const fk = k * f0 * Math.sqrt(1 + stiffnessB * k * k);
+    if (fk >= maxPartialHz) break;
+
+    const bodyGain = bodyFormantGain(fk, cutoffHz, deepBoost);
+    const consonanceBoost = SWAYAMBHU_CONSONANT_PARTIALS.has(k) ? 1.26 : 0.88;
+
+    // Direct soft-flesh fingertip spectrum (rolls off smoothly after k=6 so initial pluck is round & warm)
+    const fingerSpatial = (Math.abs(Math.sin(k * Math.PI * pluckPos)) + 0.16) / Math.pow(k, 1.52);
+    const fingerRoll = 1 / (1 + 0.085 * (k - 1) * (k - 1));
+    const directWeight =
+      fingerSpatial *
+      fingerRoll *
+      (isKharaj && k === 1 ? 0.82 : isKharaj && (k === 2 || k === 3 || k === 5) ? 1.25 : 1.0);
+
+    // Cotton-thread (Jiva) grazing weight: cascades energy into k = 3..26 after pluck release
+    const jivaBand =
+      k < 2
+        ? 0
+        : k === 2
+        ? 0.22
+        : Math.pow(Math.min(1, (k - 1) / 5), 1.2) / Math.pow(k, 0.78);
+    const jivaWeight = jivaBand * (0.22 + 0.95 * jawariScale) * consonanceBoost;
+
+    const partialAmpScale = bodyGain * consonanceBoost;
+    if (partialAmpScale * (directWeight + jivaWeight) < 0.00025) continue;
+
+    // Time constants: higher partials arrive progressively later along the curved horn bridge!
+    const directTau = baseTau0 / (1 + 0.095 * Math.pow(k - 1, 1.12));
+    const tPeak = 0.14 + 0.068 * Math.pow(Math.max(0, k - 2), 0.92);
+    const jivaDecayTau = (isKharaj ? 5.6 : 4.6) / (1 + 0.072 * Math.max(0, k - 3));
+
+    // Elliptical string precession frequency & deterministic phase per partial
+    const precessHz = 0.26 + 0.043 * k + (stringRole === 'sa2' ? 0.03 : 0);
+    const precessDepth = k <= 2 ? 0.04 : Math.min(0.24, 0.07 + 0.014 * k);
+    const initPhase = ((k * 1.6180339 + (stringRole === 'sa2' ? 0.7 : 0.1)) % 1) * 2 * Math.PI;
+    const precessPhase = (k * 2.39996) % (2 * Math.PI);
+
+    const w = (2 * Math.PI * fk) / sr;
+    const twoCosW = 2 * Math.cos(w);
+    let y1 = Math.sin(initPhase - w);
+    let y2 = Math.sin(initPhase - 2 * w);
+
+    const evalEnvelope = (t: number): number => {
+      // Soft 26ms fingertip roll-on (no sharp synth transient)
+      const attack = 1 - Math.exp(-t / 0.0105);
+      const directEnv = directWeight * attack * Math.exp(-t / directTau);
+
+      let jivaEnv = 0;
+      if (jivaWeight > 0 && t > 0.004) {
+        const u = t / tPeak;
+        const bloom = Math.pow(u * Math.exp(1 - u), 1.32);
+        const tail = (1 - Math.exp(-t / (0.55 * tPeak))) * Math.exp(-t / jivaDecayTau);
+        jivaEnv = jivaWeight * (0.58 * bloom + 0.42 * tail);
+      }
+
+      const precess = 1 + precessDepth * Math.sin(2 * Math.PI * precessHz * t + precessPhase);
+      return partialAmpScale * (directEnv + jivaEnv) * precess;
+    };
+
+    let envCur = evalEnvelope(0);
+    let sampleIdx = 0;
+
+    for (let b = 0; b < numBlocks; b++) {
+      const nextT = (b + 1) * blockDt;
+      const envNext = evalEnvelope(nextT);
+      if (envCur < 8e-5 && envNext < 8e-5 && nextT > tPeak * 2) break;
+      const blockLen = Math.min(BLOCK, totalSamples - sampleIdx);
+      const dEnv = (envNext - envCur) / blockLen;
+      let env = envCur;
+
+      for (let i = 0; i < blockLen; i++) {
+        const y0 = twoCosW * y1 - y2;
+        y2 = y1;
+        y1 = y0;
+        out[sampleIdx + i] += y0 * env;
+        env += dEnv;
+      }
+      envCur = envNext;
+      sampleIdx += blockLen;
+    }
+  }
+
+  // 3. Normalize to consistent acoustic dynamic balance & apply smooth 160ms cosine tail fade
+  let peak = 0;
+  for (let i = 0; i < totalSamples; i++) {
+    const a = Math.abs(out[i]);
+    if (a > peak) peak = a;
+  }
+  const targetPeak = isKharaj
+    ? voicing === 'deep_kharaj'
+      ? 0.40
+      : 0.36
+    : stringRole === 'first'
+    ? 0.29
+    : 0.31;
+  const normGain = peak > 1e-6 ? targetPeak / peak : 1;
+  const fadeSamples = Math.min(totalSamples, Math.floor(0.16 * sr));
+  const fadeStart = totalSamples - fadeSamples;
+
+  for (let i = 0; i < totalSamples; i++) {
+    let g = normGain;
+    if (i >= fadeStart) {
+      const prog = (i - fadeStart) / fadeSamples;
+      g *= 0.5 * (1 + Math.cos(Math.PI * prog));
+    }
+    out[i] *= g;
+  }
+
+  return out;
+}
+
+/**
+ * Generates a warm, intimate 1.35-second stereo wooden-room acoustic impulse response
+ * for WebAudio ConvolverNode so the Manual Tanpura breathes in natural space.
+ */
+export function buildMirajRoomImpulseChannels(sampleRate: number): [Float32Array, Float32Array] {
+  const durSec = 1.35;
+  const len = Math.floor(durSec * sampleRate);
+  const left = new Float32Array(len);
+  const right = new Float32Array(len);
+
+  // Early wooden-room reflections (intimate Dhrupad practice room)
+  const earlyTaps: Array<[number, number, number]> = [
+    [0.011, 0.26, 0.18],
+    [0.019, 0.17, 0.25],
+    [0.029, 0.15, -0.14],
+    [0.043, -0.11, 0.13],
+    [0.061, 0.09, 0.08],
+  ];
+  for (const [sec, gL, gR] of earlyTaps) {
+    const idx = Math.floor(sec * sampleRate);
+    if (idx < len) {
+      left[idx] += gL;
+      right[idx] += gR;
+    }
+  }
+
+  // Deterministic warm diffuse tail (low-pass filtered at ~1.5 kHz so reverb is warm wood, never metallic)
+  let seed = 1082020;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  };
+
+  const dt = 1 / sampleRate;
+  const rc = 1 / (2 * Math.PI * 1500);
+  const alpha = dt / (rc + dt);
+  let lpL = 0;
+  let lpR = 0;
+  const startIdx = Math.floor(0.015 * sampleRate);
+
+  for (let i = startIdx; i < len; i++) {
+    const t = i / sampleRate;
+    const decay = Math.exp(-t / 0.34) * 0.16;
+    lpL += alpha * (nextRand() * decay - lpL);
+    lpR += alpha * (nextRand() * decay - lpR);
+    left[i] += lpL;
+    right[i] += lpR;
+  }
+
+  return [left, right];
+}
