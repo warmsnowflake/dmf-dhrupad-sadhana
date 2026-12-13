@@ -34,7 +34,7 @@
         <span id="lblSessionClock" class="mono" style="font-size:13px;font-weight:700;color:var(--gold);padding:7px 10px;border-radius:8px;background:var(--bg-inset);border:1px solid var(--border-subtle);">00:00</span>
         <button id="btnMasterPlay" class="btn btn-gold" onclick="toggleMasterPlay()">
           <span id="masterPlayIcon">▶</span>
-          <span id="masterPlayLabel">Start Jodi Tanpura</span>
+          <span id="masterPlayLabel">Start Manual Tanpura</span>
         </button>
         <button id="btnRecord" class="btn" onclick="toggleRecording()">
           <span id="recDot" class="rec-dot"></span>
@@ -54,13 +54,13 @@
           <option value="98.00">G2 — Low Male Kharaj (98.0 Hz)</option>
           <option value="110.00">A2 — Male Bass (110.0 Hz)</option>
           <option value="123.47">B2 — Male Low (123.5 Hz)</option>
-          <option value="130.81">C3 — Safed 1 Male (130.8 Hz)</option>
-          <option value="138.59" selected>C#3 — Kali 1 Male Dhrupad (138.6 Hz)</option>
+          <option value="130.81" selected>C3 — Safed 1 Male • Manual Tanpura C (130.8 Hz)</option>
+          <option value="138.59">C#3 — Kali 1 Male Dhrupad (138.6 Hz)</option>
           <option value="146.83">D3 — Safed 2 Male (146.8 Hz)</option>
           <option value="155.56">D#3 — Kali 2 Male (155.6 Hz)</option>
           <option value="164.81">E3 — Safed 3 Male/Inst (164.8 Hz)</option>
           <option value="196.00">G3 — Safed 5 Female (196.0 Hz)</option>
-          <option value="207.65">G#3 — Kali 4 Female Dhrupad (207.7 Hz)</option>
+          <option value="207.65">G#3 — Kali 4 Female • Manual Tanpura G# (207.7 Hz)</option>
           <option value="220.00">A3 — Safed 6 Female (220.0 Hz)</option>
           <option value="233.08">A#3 — Kali 5 Female (233.1 Hz)</option>
         </select>
@@ -83,7 +83,7 @@
       <div>
         <label for="rngFine" class="field-label">
           <span>Fine Shruti Offset</span>
-          <span id="lblFine" class="mono">0 c • 138.6 Hz</span>
+          <span id="lblFine" class="mono">0 c • 130.8 Hz</span>
         </label>
         <input id="rngFine" type="range" min="-50" max="50" value="0" oninput="onFineChange()" />
       </div>
@@ -93,6 +93,57 @@
         <div class="segmented">
           <button id="btnJI" class="seg-btn active" onclick="setTemperament('JI')">22-Shruti Pure</button>
           <button id="btnTET" class="seg-btn" onclick="setTemperament('TET')">12-TET Harm.</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mukund Dev Real Acoustic Manual Tanpura Bar -->
+    <section id="tanpuraSourceBar" class="card" style="padding:10px 14px;" aria-label="Manual Tanpura Drone Source">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:250px;">
+          <label for="selTanpuraSource" class="field-label">
+            <span>Acoustic Tanpura Drone Source (Shri Mukund Dev Sahoo)</span>
+          </label>
+          <select id="selTanpuraSource" class="select-input" onchange="onTanpuraSourceChange(this.value)">
+            <option value="yt:YGBl-cuPQB4" selected>🎥 Mukund Dev Manual Tanpura — C (Sa–Pa) [YouTube]</option>
+            <option value="yt:oT9g-tnuMZY">🎥 Mukund Dev Manual Tanpura — C (Sa–Ma) [YouTube]</option>
+            <option value="yt:Yzf1ZAtLezI">🎥 Mukund Dev Manual Tanpura — G# (Sa–Pa • Female) [YouTube]</option>
+            <option value="yt:custom">🎥 Paste Custom YouTube Tanpura URL...</option>
+            <option value="audio_file">🎙️ Offline Real Tanpura Audio File (All-Scale Pitch Shift)</option>
+            <option value="synth">🪕 Offline Synthesized Jodi Tanpura (All Scales)</option>
+          </select>
+
+          <div id="boxCustomYt" class="hidden" style="margin-top:7px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <input id="inpCustomYtUrl" type="text" class="text-input mono" style="flex:1;min-width:190px;" value="https://youtu.be/YGBl-cuPQB4?is=amNt6Ul6NZF8ZOT8" placeholder="Paste YouTube Tanpura link or ID..." />
+              <button type="button" class="btn btn-gold btn-sm" onclick="applyCustomYoutubeTanpura()">Load Video</button>
+            </div>
+          </div>
+
+          <div id="boxCustomTanpuraFile" class="hidden" style="margin-top:7px;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <label class="btn btn-gold btn-sm" style="cursor:pointer;">
+                + Upload Real Tanpura (.mp3/.wav/.m4a)
+                <input type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac" class="hidden" onchange="handleCustomTanpuraFileUpload(this)" />
+              </label>
+              <select id="selCustomTanpuraBaseSa" class="select-input" style="width:auto;padding:4px 8px;font-size:12px;" onchange="onCustomTanpuraBaseSaChange(this.value)">
+                <option value="130.81" selected>Recorded in C3 (130.8 Hz)</option>
+                <option value="138.59">Recorded in C#3 (138.6 Hz)</option>
+                <option value="146.83">Recorded in D3 (146.8 Hz)</option>
+                <option value="196.00">Recorded in G3 (196.0 Hz)</option>
+                <option value="207.65">Recorded in G#3 (207.7 Hz)</option>
+                <option value="220.00">Recorded in A3 (220.0 Hz)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="lblTanpuraSourceStatus" style="font-size:11.5px;color:var(--text-secondary);margin-top:5px;">
+            Mukund Dev Manual Tanpura C (Sa–Pa) • Seamless loop synced to Start Manual Tanpura
+          </div>
+        </div>
+
+        <div id="ytTanpuraWrap" style="width:168px;height:95px;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:#041218;flex-shrink:0;">
+          <div id="ytTanpuraPlayer"></div>
         </div>
       </div>
     </section>

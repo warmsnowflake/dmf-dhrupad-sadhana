@@ -213,8 +213,11 @@ function updateVolumes() {
   const pv = document.getElementById('rngPakhawajVol').value;
   document.getElementById('lblTanpuraVol').textContent = tv + '%';
   document.getElementById('lblPakhawajVol').textContent = pv + '%';
-  if (tanpuraGain) tanpuraGain.gain.setTargetAtTime((tv / 100) * 0.65, ctx.currentTime, 0.04);
-  if (pakhawajGain) pakhawajGain.gain.setTargetAtTime((pv / 100) * 0.85, ctx.currentTime, 0.04);
+  if (tanpuraGain && ctx) tanpuraGain.gain.setTargetAtTime((tv / 100) * 0.65, ctx.currentTime, 0.04);
+  if (pakhawajGain && ctx) pakhawajGain.gain.setTargetAtTime((pv / 100) * 0.85, ctx.currentTime, 0.04);
+  if (ytPlayer && ytPlayerReady) {
+    try { ytPlayer.setVolume(parseInt(tv, 10)); } catch (_) {}
+  }
 }
 
 // Swar Mandal pluck
@@ -313,8 +316,411 @@ function flashStringUI(side, strIdx, delayMs) {
   }, Math.max(0, delayMs));
 }
 
+// --- 3A. SHRI MUKUND DEV SAHOO REAL ACOUSTIC MANUAL TANPURA (YOUTUBE + OFFLINE AUDIO LOOP) ---
+const MUKUND_YT_PRESETS = {
+  'YGBl-cuPQB4': { title: 'Mukund Dev Manual Tanpura — C (Sa–Pa)', saVal: '130.81', saHz: 130.81, str1: 'Pa' },
+  'oT9g-tnuMZY': { title: 'Mukund Dev Manual Tanpura — C (Sa–Ma)', saVal: '130.81', saHz: 130.81, str1: 'Ma' },
+  'Yzf1ZAtLezI': { title: 'Mukund Dev Manual Tanpura — G# (Sa–Pa • Female)', saVal: '207.65', saHz: 207.65, str1: 'Pa' }
+};
+
+let tanpuraSourceMode = 'youtube'; // 'youtube' | 'audio_file' | 'synth'
+let activeYtVideoId = 'YGBl-cuPQB4';
+let ytPlayer = null, ytPlayerReady = false, ytApiRequested = false, ytUnavailableFallback = false;
+let customTanpuraBuffer = null, customTanpuraBaseSaHz = 130.81, customTanpuraTitle = '';
+let customSampleTimer = null, activeSampleNodes = [];
+
+function parseYouTubeId(input) {
+  const s = (input || '').trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+function setTanpuraStatusText(msg, isWarning = false) {
+  const el = document.getElementById('lblTanpuraSourceStatus');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = isWarning ? 'var(--gold)' : 'var(--text-secondary)';
+}
+
+function refreshTanpuraStatusNote() {
+  if (tanpuraSourceMode === 'youtube') {
+    if (ytUnavailableFallback) {
+      setTanpuraStatusText('Preview sandbox blocks YouTube embeds — using Offline Synth fallback (YouTube YGBl-cuPQB4 plays on the live GitHub Pages site).', true);
+      return;
+    }
+    const preset = MUKUND_YT_PRESETS[activeYtVideoId];
+    if (preset) {
+      const diffCents = Math.abs(1200 * Math.log2(getSaHz() / preset.saHz));
+      if (diffCents > 35) {
+        setTanpuraStatusText(`Note: ${preset.title} is recorded at ${preset.saHz.toFixed(1)} Hz. Select ${preset.saHz.toFixed(1)} Hz Sa, or upload an offline audio file to transpose to ${getSaHz().toFixed(1)} Hz.`, true);
+      } else {
+        setTanpuraStatusText(`${preset.title} • Gapless loop synced to Start Manual Tanpura`);
+      }
+    } else {
+      setTanpuraStatusText(`Custom YouTube Tanpura (${activeYtVideoId}) • Gapless loop active`);
+    }
+  } else if (tanpuraSourceMode === 'audio_file') {
+    if (customTanpuraBuffer) {
+      const shiftC = Math.round(1200 * Math.log2(getSaHz() / customTanpuraBaseSaHz));
+      setTanpuraStatusText(`Offline Real Tanpura: ${customTanpuraTitle} • Pitch-shifted ${shiftC >= 0 ? '+' : ''}${shiftC}c to ${getSaHz().toFixed(1)} Hz`);
+    } else {
+      setTanpuraStatusText('Upload a real Tanpura audio recording (.mp3/.wav/.m4a) above to loop offline across all scales.', true);
+    }
+  } else {
+    setTanpuraStatusText(`Offline Synthesized Jodi Tanpura • Pure 22-Shruti Jawari at ${getSaHz().toFixed(1)} Hz`);
+  }
+}
+
+function loadYouTubeTanpuraPlayer(videoId) {
+  const isWebHttp = location.protocol === 'http:' || location.protocol === 'https:';
+  const wrap = document.getElementById('ytTanpuraWrap');
+  if (!isWebHttp) {
+    ytUnavailableFallback = true;
+    if (wrap) wrap.classList.add('hidden');
+    refreshTanpuraStatusNote();
+    return;
+  }
+  if (wrap && tanpuraSourceMode === 'youtube') wrap.classList.remove('hidden');
+
+  if (ytPlayer && ytPlayerReady) {
+    if (isPlaying && document.getElementById('chkTanpura').checked) {
+      ytPlayer.loadVideoById({ videoId, startSeconds: 1.5 });
+      ytPlayer.unMute();
+      ytPlayer.setVolume(parseInt(document.getElementById('rngTanpuraVol').value, 10));
+    } else {
+      ytPlayer.cueVideoById({ videoId, startSeconds: 1.5 });
+    }
+    return;
+  }
+
+  window.onYouTubeIframeAPIReady = function () {
+    ytUnavailableFallback = false;
+    ytPlayer = new window.YT.Player('ytTanpuraPlayer', {
+      width: '168',
+      height: '95',
+      videoId: activeYtVideoId,
+      playerVars: {
+        autoplay: 0,
+        controls: 1,
+        loop: 1,
+        playlist: activeYtVideoId,
+        playsinline: 1,
+        rel: 0,
+        modestbranding: 1,
+        iv_load_policy: 3
+      },
+      events: {
+        onReady: (ev) => {
+          ytPlayerReady = true;
+          const tv = parseInt(document.getElementById('rngTanpuraVol')?.value || '75', 10);
+          ev.target.setVolume(tv);
+          refreshTanpuraStatusNote();
+          if (isPlaying && tanpuraSourceMode === 'youtube' && document.getElementById('chkTanpura').checked) {
+            ev.target.unMute();
+            ev.target.playVideo();
+          }
+        },
+        onStateChange: (ev) => {
+          if (!window.YT) return;
+          if (ev.data === window.YT.PlayerState.ENDED && isPlaying && tanpuraSourceMode === 'youtube') {
+            ev.target.seekTo(2.0, true);
+            ev.target.playVideo();
+          } else if (ev.data === window.YT.PlayerState.PLAYING && tanpuraSourceMode === 'youtube' && !isPlaying) {
+            initAudio();
+            isPlaying = true;
+            setMasterPlayButtonUI(true);
+            requestConcertWakeLock(true);
+          } else if (
+            ev.data === window.YT.PlayerState.PAUSED &&
+            tanpuraSourceMode === 'youtube' &&
+            isPlaying &&
+            !isPakhawajOn &&
+            !isChhandSyncPlaying &&
+            !isGamakPulseOn
+          ) {
+            isPlaying = false;
+            setMasterPlayButtonUI(false);
+            requestConcertWakeLock(false);
+          }
+        },
+        onError: () => {
+          ytUnavailableFallback = true;
+          refreshTanpuraStatusNote();
+        }
+      }
+    });
+  };
+
+  if (window.YT && window.YT.Player) {
+    window.onYouTubeIframeAPIReady();
+  } else if (!ytApiRequested) {
+    ytApiRequested = true;
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.onerror = () => {
+      ytUnavailableFallback = true;
+      if (wrap) wrap.classList.add('hidden');
+      refreshTanpuraStatusNote();
+    };
+    document.head.appendChild(tag);
+  }
+}
+
+// Pre-end gapless loop check so YouTube Tanpura never drops out at the end of the video
+setInterval(() => {
+  if (
+    isPlaying &&
+    tanpuraSourceMode === 'youtube' &&
+    ytPlayer &&
+    ytPlayerReady &&
+    document.getElementById('chkTanpura')?.checked
+  ) {
+    try {
+      const dur = ytPlayer.getDuration ? ytPlayer.getDuration() : 0;
+      const cur = ytPlayer.getCurrentTime ? ytPlayer.getCurrentTime() : 0;
+      if (dur > 12 && cur >= dur - 2.2) {
+        ytPlayer.seekTo(2.0, true);
+      }
+    } catch (_) {}
+  }
+}, 450);
+
+function stopCustomTanpuraLoop() {
+  if (customSampleTimer) {
+    clearTimeout(customSampleTimer);
+    customSampleTimer = null;
+  }
+  activeSampleNodes.forEach(({ src, gain }) => {
+    try {
+      if (ctx) gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04);
+      setTimeout(() => { try { src.stop(); } catch (_) {} }, 140);
+    } catch (_) {}
+  });
+  activeSampleNodes = [];
+}
+
+function syncCustomTanpuraPlaybackRate() {
+  if (!ctx || !activeSampleNodes.length) return;
+  const rate = Math.max(0.4, Math.min(2.5, getSaHz() / customTanpuraBaseSaHz));
+  activeSampleNodes.forEach(({ src }) => {
+    try { src.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.04); } catch (_) {}
+  });
+  refreshTanpuraStatusNote();
+}
+
+function startCustomTanpuraLoop() {
+  stopCustomTanpuraLoop();
+  if (!ctx || !customTanpuraBuffer || !isPlaying || tanpuraSourceMode !== 'audio_file') return;
+  if (!document.getElementById('chkTanpura').checked) return;
+
+  const bufDur = customTanpuraBuffer.duration;
+  const trimIn = bufDur > 8 ? 0.6 : 0;
+  const playSpan = Math.max(1.5, bufDur > 8 ? bufDur - 1.2 : bufDur);
+  const fadeSec = Math.min(2.2, playSpan * 0.28);
+
+  const spawnGrain = () => {
+    if (!isPlaying || tanpuraSourceMode !== 'audio_file' || !ctx || !customTanpuraBuffer) return;
+    const rate = Math.max(0.4, Math.min(2.5, getSaHz() / customTanpuraBaseSaHz));
+    const wallSpanSec = playSpan / rate;
+    const wallFadeSec = fadeSec / rate;
+    const now = ctx.currentTime + 0.02;
+
+    const src = ctx.createBufferSource();
+    const g = ctx.createGain();
+    src.buffer = customTanpuraBuffer;
+    src.playbackRate.setValueAtTime(rate, now);
+
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.85, now + wallFadeSec);
+    g.gain.setValueAtTime(0.85, now + Math.max(wallFadeSec, wallSpanSec - wallFadeSec));
+    g.gain.linearRampToValueAtTime(0.0001, now + wallSpanSec);
+
+    src.connect(g);
+    g.connect(tanpuraGain);
+    src.start(now, trimIn, playSpan);
+
+    const entry = { src, gain: g };
+    activeSampleNodes.push(entry);
+    src.onended = () => {
+      activeSampleNodes = activeSampleNodes.filter(x => x !== entry);
+    };
+
+    const nextInMs = Math.max(400, (wallSpanSec - wallFadeSec) * 1000);
+    customSampleTimer = setTimeout(spawnGrain, nextInMs);
+  };
+  spawnGrain();
+}
+
+function startActiveTanpuraSource() {
+  if (!document.getElementById('chkTanpura').checked) return;
+  if (tanpuraSourceMode === 'youtube' && !ytUnavailableFallback) {
+    stopCustomTanpuraLoop();
+    if (ytPlayer && ytPlayerReady) {
+      try {
+        ytPlayer.unMute();
+        ytPlayer.setVolume(parseInt(document.getElementById('rngTanpuraVol').value, 10));
+        ytPlayer.playVideo();
+      } catch (_) {}
+    } else {
+      loadYouTubeTanpuraPlayer(activeYtVideoId);
+    }
+  } else if (tanpuraSourceMode === 'audio_file' && customTanpuraBuffer) {
+    if (ytPlayer && ytPlayerReady) { try { ytPlayer.pauseVideo(); } catch (_) {} }
+    startCustomTanpuraLoop();
+  }
+}
+
+function stopActiveTanpuraSource() {
+  stopCustomTanpuraLoop();
+  if (ytPlayer && ytPlayerReady) {
+    try { ytPlayer.pauseVideo(); } catch (_) {}
+  }
+}
+
+function onTanpuraSourceChange(val) {
+  const boxYt = document.getElementById('boxCustomYt');
+  const boxFile = document.getElementById('boxCustomTanpuraFile');
+  const ytWrap = document.getElementById('ytTanpuraWrap');
+
+  if (val.startsWith('yt:')) {
+    tanpuraSourceMode = 'youtube';
+    boxFile.classList.add('hidden');
+    if (val === 'yt:custom') {
+      boxYt.classList.remove('hidden');
+      const parsed = parseYouTubeId(document.getElementById('inpCustomYtUrl').value);
+      if (parsed) activeYtVideoId = parsed;
+    } else {
+      boxYt.classList.add('hidden');
+      activeYtVideoId = val.slice(3);
+      const preset = MUKUND_YT_PRESETS[activeYtVideoId];
+      if (preset) {
+        const selSa = document.getElementById('selSa');
+        if (selSa) selSa.value = preset.saVal;
+        document.getElementById('rngFine').value = '0';
+        document.getElementById('selStr1').value = preset.str1;
+        updateTanpuraUI();
+        onFineChange();
+        renderRagaTable();
+        renderSwarMandal();
+        renderKharajLadder();
+        updateGamakLabels();
+        drawShrutiCanvas();
+      }
+    }
+    stopCustomTanpuraLoop();
+    if (ytWrap && !ytUnavailableFallback) ytWrap.classList.remove('hidden');
+    loadYouTubeTanpuraPlayer(activeYtVideoId);
+  } else if (val === 'audio_file') {
+    tanpuraSourceMode = 'audio_file';
+    boxYt.classList.add('hidden');
+    boxFile.classList.remove('hidden');
+    if (ytWrap) ytWrap.classList.add('hidden');
+    if (ytPlayer && ytPlayerReady) { try { ytPlayer.pauseVideo(); } catch (_) {} }
+    if (isPlaying) startCustomTanpuraLoop();
+  } else {
+    tanpuraSourceMode = 'synth';
+    boxYt.classList.add('hidden');
+    boxFile.classList.add('hidden');
+    if (ytWrap) ytWrap.classList.add('hidden');
+    stopActiveTanpuraSource();
+  }
+  localStorage.setItem('dmf_tanpura_source', val);
+  refreshTanpuraStatusNote();
+}
+
+function applyCustomYoutubeTanpura() {
+  const raw = document.getElementById('inpCustomYtUrl').value;
+  const id = parseYouTubeId(raw);
+  if (!id) {
+    setTanpuraStatusText('Please paste a valid YouTube URL or 11-character video ID.', true);
+    return;
+  }
+  activeYtVideoId = id;
+  localStorage.setItem('dmf_custom_yt_id', id);
+  loadYouTubeTanpuraPlayer(id);
+  refreshTanpuraStatusNote();
+}
+
+async function handleCustomTanpuraFileUpload(inputEl) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+  initAudio();
+  try {
+    const arr = await file.arrayBuffer();
+    customTanpuraBuffer = await ctx.decodeAudioData(arr.slice(0));
+    customTanpuraTitle = file.name.replace(/\.[^.]+$/, '');
+    customTanpuraBaseSaHz = parseFloat(document.getElementById('selCustomTanpuraBaseSa').value) || 130.81;
+    await saveClipToDB({
+      id: '__master_tanpura_sample__',
+      category: 'tanpura_master',
+      title: customTanpuraTitle,
+      blob: file,
+      baseSaHz: customTanpuraBaseSaHz,
+      createdAt: Date.now()
+    });
+    inputEl.value = '';
+    refreshTanpuraStatusNote();
+    if (isPlaying && tanpuraSourceMode === 'audio_file') startCustomTanpuraLoop();
+  } catch (e) {
+    setTanpuraStatusText('Could not decode audio file — try .mp3, .wav, or .m4a.', true);
+  }
+}
+
+async function onCustomTanpuraBaseSaChange(val) {
+  customTanpuraBaseSaHz = parseFloat(val) || 130.81;
+  syncCustomTanpuraPlaybackRate();
+  try {
+    const clips = await getAllClipsFromDB();
+    const rec = clips.find(c => c.id === '__master_tanpura_sample__');
+    if (rec) {
+      rec.baseSaHz = customTanpuraBaseSaHz;
+      await saveClipToDB(rec);
+    }
+  } catch (_) {}
+}
+
+async function initTanpuraSourceOnBoot() {
+  try {
+    const clips = await getAllClipsFromDB();
+    const savedSample = clips.find(c => c.id === '__master_tanpura_sample__');
+    if (savedSample && savedSample.blob) {
+      customTanpuraTitle = savedSample.title || 'Saved Tanpura';
+      customTanpuraBaseSaHz = savedSample.baseSaHz || 130.81;
+      const selBase = document.getElementById('selCustomTanpuraBaseSa');
+      if (selBase) selBase.value = String(customTanpuraBaseSaHz.toFixed(2));
+      const OffCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (OffCtx) {
+        const off = new OffCtx(1, 1, 44100);
+        const arr = await savedSample.blob.arrayBuffer();
+        customTanpuraBuffer = await off.decodeAudioData(arr.slice(0));
+      }
+    }
+  } catch (_) {}
+
+  const savedYtId = localStorage.getItem('dmf_custom_yt_id');
+  if (savedYtId) {
+    document.getElementById('inpCustomYtUrl').value = `https://youtu.be/${savedYtId}`;
+  }
+  const savedChoice = localStorage.getItem('dmf_tanpura_source') || 'yt:YGBl-cuPQB4';
+  const sel = document.getElementById('selTanpuraSource');
+  if (sel && Array.from(sel.options).some(o => o.value === savedChoice)) {
+    sel.value = savedChoice;
+    onTanpuraSourceChange(savedChoice);
+  } else {
+    onTanpuraSourceChange('yt:YGBl-cuPQB4');
+  }
+}
+
 function scheduleTanpura() {
   if (!isPlaying || !ctx) return;
+  // Only pluck synthesized oscillators in 'synth' mode (or if YouTube embed is blocked by preview sandbox CSP / missing audio file)
+  const useSynthFallback =
+    tanpuraSourceMode === 'synth' ||
+    (tanpuraSourceMode === 'youtube' && ytUnavailableFallback) ||
+    (tanpuraSourceMode === 'audio_file' && !customTanpuraBuffer);
+  if (!useSynthFallback) return;
+
   const enabled = document.getElementById('chkTanpura').checked;
   const jodiOn = document.getElementById('chkJodi').checked;
   const bpm = parseFloat(document.getElementById('rngTanpuraTempo').value);
@@ -1292,20 +1698,27 @@ async function renderAllClipShelves() {
 }
 
 // --- 7. GLOBAL TRANSPORT, PITCH TRACKER & RECORDER ---
+function setMasterPlayButtonUI(playing) {
+  const btn = document.getElementById('btnMasterPlay');
+  if (!btn) return;
+  document.getElementById('masterPlayIcon').textContent = playing ? '■' : '▶';
+  document.getElementById('masterPlayLabel').textContent = playing ? 'Stop Drone' : 'Start Manual Tanpura';
+  btn.className = playing ? 'btn btn-crimson' : 'btn btn-gold';
+}
+
 function toggleMasterPlay() {
   initAudio();
   isPlaying = !isPlaying;
-  const btn = document.getElementById('btnMasterPlay');
-  document.getElementById('masterPlayIcon').textContent = isPlaying ? '■' : '▶';
-  document.getElementById('masterPlayLabel').textContent = isPlaying ? 'Stop Drone' : 'Start Jodi Tanpura';
-  btn.className = isPlaying ? 'btn btn-crimson' : 'btn btn-gold';
+  setMasterPlayButtonUI(isPlaying);
   requestConcertWakeLock(isPlaying);
   if (isPlaying) {
     idxL = 0; idxR = 0;
     nextPluckL = ctx.currentTime + 0.05;
     nextPluckR = ctx.currentTime + 0.28;
     if (!tanpuraTimer) tanpuraTimer = setInterval(scheduleTanpura, 40);
+    startActiveTanpuraSource();
   } else {
+    stopActiveTanpuraSource();
     if (isPakhawajOn) togglePakhawaj();
     if (isChhandSyncPlaying) toggleChhandSync();
     if (isGamakPulseOn) toggleGamakPulse();
@@ -1331,12 +1744,30 @@ function togglePakhawaj() {
   }
 }
 
-function syncEngines() { if (isPlaying && ctx) { nextPluckL = ctx.currentTime + 0.05; nextPluckR = ctx.currentTime + 0.25; } }
-function onSaChange() { onFineChange(); renderRagaTable(); renderKharajLadder(); updateGamakLabels(); drawShrutiCanvas(); }
+function syncEngines() {
+  if (isPlaying && ctx) {
+    nextPluckL = ctx.currentTime + 0.05;
+    nextPluckR = ctx.currentTime + 0.25;
+    if (document.getElementById('chkTanpura').checked) startActiveTanpuraSource();
+    else stopActiveTanpuraSource();
+  }
+}
+function onSaChange() {
+  onFineChange();
+  renderRagaTable();
+  renderKharajLadder();
+  updateGamakLabels();
+  drawShrutiCanvas();
+  syncCustomTanpuraPlaybackRate();
+  refreshTanpuraStatusNote();
+}
 function onFineChange() {
   const c = document.getElementById('rngFine').value;
   document.getElementById('lblFine').textContent = `${c > 0 ? '+' : ''}${c} c • ${getSaHz().toFixed(1)} Hz`;
-  renderRagaTable(); renderKharajLadder(); updateGamakLabels();
+  renderRagaTable();
+  renderKharajLadder();
+  updateGamakLabels();
+  syncCustomTanpuraPlaybackRate();
 }
 function setTemperament(mode) {
   temperament = mode;
@@ -1612,6 +2043,7 @@ function switchTab(id) {
 // Boot Studio
 window.addEventListener('DOMContentLoaded', () => {
   onRagaChange();
+  onFineChange();
   renderMatraGrid();
   renderKharajLadder();
   updateGamakLabels();
@@ -1619,5 +2051,6 @@ window.addEventListener('DOMContentLoaded', () => {
   renderChhandList();
   renderChhandMatrix();
   renderAllClipShelves();
+  initTanpuraSourceOnBoot();
   requestAnimationFrame(updatePitchFrame);
 });

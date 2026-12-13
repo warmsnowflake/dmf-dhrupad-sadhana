@@ -37,6 +37,7 @@ import {
 import {
   DEFAULT_ENGINE_STATE,
   DhrupadAudioEngine,
+  MUKUND_DEV_TANPURA_RECORDINGS,
   SadhanaEngineState,
 } from './src/core/audioEngine';
 
@@ -211,6 +212,57 @@ export default function App() {
               </Text>
             </Pressable>
           </View>
+        </View>
+
+        {/* Mukund Dev Acoustic Manual Tanpura Selector */}
+        <View style={styles.card}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.sectionLabel}>Tanpura Drone Source</Text>
+            <Text style={styles.monoValue}>
+              {engineState.tanpuraSourceMode === 'youtube_mukund_dev'
+                ? `YouTube • ${engineState.tanpuraYoutubeId}`
+                : 'Offline Synth'}
+            </Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            {MUKUND_DEV_TANPURA_RECORDINGS.map((rec) => {
+              const active =
+                engineState.tanpuraSourceMode === 'youtube_mukund_dev' &&
+                engineState.tanpuraYoutubeId === rec.youtubeId;
+              return (
+                <Pressable
+                  key={rec.id}
+                  onPress={() =>
+                    patchEngine({
+                      tanpuraSourceMode: 'youtube_mukund_dev',
+                      tanpuraYoutubeId: rec.youtubeId,
+                      baseSaHz: rec.baseSaHz,
+                      fineCents: 0,
+                      tanpuraString1L: rec.firstString,
+                    })
+                  }
+                  style={[styles.chip, active && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    🎥 {rec.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <Pressable
+              onPress={() => patchEngine({ tanpuraSourceMode: 'synth' })}
+              style={[styles.chip, engineState.tanpuraSourceMode === 'synth' && styles.chipActive]}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  engineState.tanpuraSourceMode === 'synth' && styles.chipTextActive,
+                ]}
+              >
+                🪕 Offline Jawari Synth (All Scales)
+              </Text>
+            </Pressable>
+          </ScrollView>
         </View>
 
         {/* Global Sa & Raga Quick Bar */}

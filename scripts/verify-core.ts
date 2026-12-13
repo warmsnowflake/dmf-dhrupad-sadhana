@@ -7,6 +7,11 @@ import {
 import { PAKHAWAJ_TAALS, expandPakhawajBol } from '../src/core/pakhawaj.ts';
 import { estimateVocalPitchNSDF, prefilterVocalPCM } from '../src/core/pitchTracker.ts';
 import {
+  DEFAULT_ENGINE_STATE,
+  MUKUND_DEV_TANPURA_RECORDINGS,
+  parseYouTubeVideoId,
+} from '../src/core/audioEngine.ts';
+import {
   CHHAND_11_LINES,
   GAMAK_MAX_BPM,
   GAMAK_MIN_BPM,
@@ -77,4 +82,17 @@ expectTrue(
   `Lower Sa (69.3 Hz) pitch detection failed: got ${detLowerSa?.frequencyHz}`
 );
 
-console.log('PASS: Verified Kharaj down to Lower Sa, Gamak 0.2–40 BPM, 11 Chhands, and 22-Shruti engine!');
+// 6. Verify Mukund Dev Manual Tanpura C (SA-PA) YouTube preset & URL parser
+expectTrue(
+  parseYouTubeVideoId('https://youtu.be/YGBl-cuPQB4?is=amNt6Ul6NZF8ZOT8') === 'YGBl-cuPQB4',
+  'YouTube share URL parser must extract YGBl-cuPQB4'
+);
+expectTrue(
+  DEFAULT_ENGINE_STATE.tanpuraSourceMode === 'youtube_mukund_dev' &&
+    DEFAULT_ENGINE_STATE.tanpuraYoutubeId === 'YGBl-cuPQB4' &&
+    Math.abs(DEFAULT_ENGINE_STATE.baseSaHz - 130.81) < 0.02,
+  'Default Tanpura must be Mukund Dev Manual Tanpura C (SA-PA) YGBl-cuPQB4 at 130.81 Hz'
+);
+expectTrue(MUKUND_DEV_TANPURA_RECORDINGS.length >= 3, 'Expected 3 Mukund Dev Manual Tanpura presets');
+
+console.log('PASS: Verified Mukund Dev Manual Tanpura (YGBl-cuPQB4), Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');

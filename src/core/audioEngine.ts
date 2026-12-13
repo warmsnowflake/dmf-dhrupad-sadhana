@@ -4,20 +4,20 @@
  */
 
 import {
-  SwaraId,
-  TanpuraFirstString,
-  Temperament,
+  type SwaraId,
+  type TanpuraFirstString,
+  type Temperament,
   computeEffectiveSaHz,
   getSwaraFrequency,
-} from './shruti';
+} from './shruti.ts';
 import {
-  AtomicStroke,
-  LayakariMultiplier,
+  type AtomicStroke,
+  type LayakariMultiplier,
   PAKHAWAJ_TAALS,
-  PakhawajBol,
-  TaalDefinition,
+  type PakhawajBol,
+  type TaalDefinition,
   expandPakhawajBol,
-} from './pakhawaj';
+} from './pakhawaj.ts';
 
 export interface StudioSampleDescriptor {
   instrument: 'tanpura' | 'pakhawaj';
@@ -26,11 +26,64 @@ export interface StudioSampleDescriptor {
   audioBuffer: AudioBuffer;
 }
 
+export type TanpuraSourceMode = 'youtube_mukund_dev' | 'custom_sample' | 'synth';
+
+export interface MukundDevTanpuraRecording {
+  id: string;
+  youtubeId: string;
+  youtubeUrl: string;
+  title: string;
+  baseSaHz: number;
+  scaleLabel: string;
+  firstString: TanpuraFirstString;
+}
+
+export const MUKUND_DEV_TANPURA_RECORDINGS: MukundDevTanpuraRecording[] = [
+  {
+    id: 'mukund_c_sapa',
+    youtubeId: 'YGBl-cuPQB4',
+    youtubeUrl: 'https://youtu.be/YGBl-cuPQB4',
+    title: 'Mukund Dev Manual Tanpura — C (Sa–Pa)',
+    baseSaHz: 130.81,
+    scaleLabel: 'C3 (Safed 1)',
+    firstString: 'Pa',
+  },
+  {
+    id: 'mukund_c_sama',
+    youtubeId: 'oT9g-tnuMZY',
+    youtubeUrl: 'https://youtu.be/oT9g-tnuMZY',
+    title: 'Mukund Dev Manual Tanpura — C (Sa–Ma)',
+    baseSaHz: 130.81,
+    scaleLabel: 'C3 (Safed 1)',
+    firstString: 'Ma',
+  },
+  {
+    id: 'mukund_gsharp_sapa',
+    youtubeId: 'Yzf1ZAtLezI',
+    youtubeUrl: 'https://youtu.be/Yzf1ZAtLezI',
+    title: 'Mukund Dev Manual Tanpura — G# (Sa–Pa • Female)',
+    baseSaHz: 207.65,
+    scaleLabel: 'G#3 (Kali 4)',
+    firstString: 'Pa',
+  },
+];
+
+export function parseYouTubeVideoId(urlOrId: string): string | null {
+  const trimmed = (urlOrId || '').trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(
+    /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/
+  );
+  return match ? match[1] : null;
+}
+
 export interface SadhanaEngineState {
   isPlaying: boolean;
   isTanpuraEnabled: boolean;
   isJodiEnabled: boolean;
   isPakhawajEnabled: boolean;
+  tanpuraSourceMode: TanpuraSourceMode;
+  tanpuraYoutubeId: string;
   baseSaHz: number;
   fineCents: number;
   temperament: Temperament;
@@ -51,7 +104,9 @@ export const DEFAULT_ENGINE_STATE: SadhanaEngineState = {
   isTanpuraEnabled: true,
   isJodiEnabled: true,
   isPakhawajEnabled: false,
-  baseSaHz: 138.59, // C#3 Male Dhrupad standard
+  tanpuraSourceMode: 'youtube_mukund_dev',
+  tanpuraYoutubeId: 'YGBl-cuPQB4', // Mukund Dev Manual Tanpura C (SA-PA)
+  baseSaHz: 130.81, // C3 matching YGBl-cuPQB4 Manual Tanpura C (SA-PA)
   fineCents: 0,
   temperament: 'JI',
   tanpuraString1L: 'Pa',
@@ -353,8 +408,10 @@ export class DhrupadAudioEngine {
     const lookahead = this.ctx.currentTime + 0.12;
     const tanpuraBeatSec = 60 / this.state.tanpuraBpm;
 
+    const useSynthPlucks = this.state.tanpuraSourceMode === 'synth';
+
     while (this.nextPluckL < lookahead) {
-      if (this.state.isTanpuraEnabled && this.strIdxL < 4) {
+      if (useSynthPlucks && this.state.isTanpuraEnabled && this.strIdxL < 4) {
         const sIdx = this.strIdxL;
         this.pluckTanpura(this.getStringFrequency(sIdx, false), this.nextPluckL, this.state.isJodiEnabled ? -0.36 : 0, sIdx === 3);
         const delayMs = Math.max(0, (this.nextPluckL - this.ctx.currentTime) * 1000);
@@ -365,7 +422,7 @@ export class DhrupadAudioEngine {
     }
 
     while (this.nextPluckR < lookahead) {
-      if (this.state.isTanpuraEnabled && this.state.isJodiEnabled && this.strIdxR < 4) {
+      if (useSynthPlucks && this.state.isTanpuraEnabled && this.state.isJodiEnabled && this.strIdxR < 4) {
         const sIdx = this.strIdxR;
         this.pluckTanpura(this.getStringFrequency(sIdx, true), this.nextPluckR, 0.36, sIdx === 3);
         const delayMs = Math.max(0, (this.nextPluckR - this.ctx.currentTime) * 1000);
