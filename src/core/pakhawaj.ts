@@ -87,6 +87,34 @@ export const PAKHAWAJ_TAALS: TaalDefinition[] = [
     bols: ['Dhi', 'Na', 'Dhi', 'Dhi', 'Na', 'Ti', 'Na', 'Dhi', 'Dhi', 'Na'],
     description: 'Graceful 10-matra Sadra style composition cycle in Dhrupad.',
   },
+  {
+    id: 'aditaal16',
+    name: 'Pakhawaj Adi Taal (16)',
+    matras: 16,
+    vibhagGrouping: '4+4+4+4',
+    signs: ['X', '', '', '', '2', '', '', '', '0', '', '', '', '3', '', '', ''],
+    bols: [
+      'Dha', 'Din', 'Ta', 'Dha',
+      'Dha', 'Din', 'Ta', 'Dha',
+      'TiTa', 'KaTa', 'Ta', 'Ka',
+      'TiTa', 'KaTa', 'GaDi', 'GaNa',
+    ],
+    description: '16-matra (4+4+4+4) Pakhawaj Chaturashra cycle synchronized with 16-beat Narayan/Hari Chhands.',
+  },
+  {
+    id: 'teentaal16',
+    name: 'Teentaal / Tritaal (16)',
+    matras: 16,
+    vibhagGrouping: '4+4+4+4',
+    signs: ['X', '', '', '', '2', '', '', '', '0', '', '', '', '3', '', '', ''],
+    bols: [
+      'Dha', 'Dhi', 'Dhi', 'Dha',
+      'Dha', 'Dhi', 'Dhi', 'Dha',
+      'Dha', 'Ti', 'Ti', 'Ta',
+      'TiTa', 'Dhi', 'Dhi', 'Dha',
+    ],
+    description: 'Classic symmetric 16-matra (4+4+4+4) cycle with Khaali on matra 9 for 16-beat Chhand practice.',
+  },
 ];
 
 /**

@@ -7,17 +7,16 @@ import {
   StatusBar as RNStatusBar,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import {
   DHRUPAD_RAGAS,
   SA_PRESETS,
-  SHRUTI_MAP,
   TanpuraFirstString,
   Temperament,
   computeEffectiveSaHz,
-  getSwaraCents,
   getSwaraFrequency,
 } from './src/core/shruti';
 import {
@@ -27,15 +26,28 @@ import {
   classifyLayaName,
 } from './src/core/pakhawaj';
 import {
+  CHHAND_11_LINES,
+  KHARAJ_MANDRA_LADDER,
+} from './src/core/practiceCurriculum';
+import {
   DEFAULT_ENGINE_STATE,
   DhrupadAudioEngine,
   SadhanaEngineState,
 } from './src/core/audioEngine';
 
-type ActiveTab = 'drone' | 'pakhawaj' | 'riyaaz';
+type ActiveTab = 'studio' | 'kharaj' | 'gamak' | 'chhand' | 'bandish';
+
+interface BandishFragmentItem {
+  id: string;
+  ragaId: string;
+  title: string;
+  loopMode: 'once' | 'loop';
+  lyrics: string;
+  sargam: string;
+}
 
 export default function App() {
-  const [tab, setTab] = useState<ActiveTab>('drone');
+  const [tab, setTab] = useState<ActiveTab>('studio');
   const [ragaId, setRagaId] = useState<string>('bhupali');
   const [engineState, setEngineState] = useState<SadhanaEngineState>(DEFAULT_ENGINE_STATE);
   const [activeStrL, setActiveStrL] = useState<number | null>(null);
@@ -44,7 +56,27 @@ export default function App() {
   const [activeBol, setActiveBol] = useState<PakhawajBol>('Dha');
   const [sessionSeconds, setSessionSeconds] = useState<number>(0);
 
+  // Chhand & Gamak state
+  const [selectedChhandIdx, setSelectedChhandIdx] = useState<number>(0);
+  const [autoAdvanceChhand, setAutoAdvanceChhand] = useState<boolean>(true);
+  const [gamakStage, setGamakStage] = useState<'pasa' | 'chhand'>('pasa');
+  const [gamakSeconds, setGamakSeconds] = useState<number>(0);
+
+  // Bandish notes / fragments state
+  const [fragments, setFragments] = useState<BandishFragmentItem[]>([
+    {
+      id: 'frag-1',
+      ragaId: 'bhupali',
+      title: 'Sthayi Fragment 1 (Guruji WhatsApp Clip)',
+      loopMode: 'loop',
+      lyrics: 'तू ही सूर्य तू ही चन्द्र',
+      sargam: 'Sa Re Ga — | Pa Dha Sȧ — | Dha Pa Ga Re | Sa — — —',
+    },
+  ]);
+
   const engineRef = useRef<DhrupadAudioEngine | null>(null);
+  const autoAdvanceRef = useRef<boolean>(autoAdvanceChhand);
+  autoAdvanceRef.current = autoAdvanceChhand;
 
   useEffect(() => {
     engineRef.current = new DhrupadAudioEngine({
@@ -57,8 +89,13 @@ export default function App() {
           setTimeout(() => setActiveStrR((prev) => (prev === idx ? null : prev)), 320);
         }
       },
-      onPakhawajMatra: (mIdx, bol) => {
-        setActiveMatra(mIdx);
+      onPakhawajMatra: (mIdx, bol, taal) => {
+        setActiveMatra((prev) => {
+          if (taal.matras === 16 && prev === 15 && mIdx === 0 && autoAdvanceRef.current) {
+            setSelectedChhandIdx((c) => (c + 1) % CHHAND_11_LINES.length);
+          }
+          return mIdx;
+        });
         setActiveBol(bol);
       },
     });
@@ -69,9 +106,14 @@ export default function App() {
 
   useEffect(() => {
     if (!engineState.isPlaying) return;
-    const id = setInterval(() => setSessionSeconds((s) => s + 1), 1000);
+    const id = setInterval(() => {
+      setSessionSeconds((s) => s + 1);
+      if (tab === 'gamak' && gamakStage === 'pasa') {
+        setGamakSeconds((g) => g + 1);
+      }
+    }, 1000);
     return () => clearInterval(id);
-  }, [engineState.isPlaying]);
+  }, [engineState.isPlaying, tab, gamakStage]);
 
   const activeRaga = useMemo(
     () => DHRUPAD_RAGAS.find((r) => r.id === ragaId) ?? DHRUPAD_RAGAS[0],
@@ -84,6 +126,7 @@ export default function App() {
   );
 
   const effectiveSaHz = computeEffectiveSaHz(engineState.baseSaHz, engineState.fineCents);
+  const currentChhand = CHHAND_11_LINES[selectedChhandIdx];
 
   const patchEngine = (patch: Partial<SadhanaEngineState>) => {
     if (!engineRef.current) return;
@@ -99,12 +142,17 @@ export default function App() {
     }
   };
 
+  const startSynchronized16BeatChhand = (taal16Id: 'aditaal16' | 'teentaal16') => {
+    if (!engineRef.current) return;
+    if (!engineState.isPlaying) engineRef.current.start();
+    setActiveMatra(0);
+    patchEngine({ taalId: taal16Id, isPakhawajEnabled: true, isPlaying: true });
+  };
+
   const selectRaga = (id: string) => {
     setRagaId(id);
     const preset = DHRUPAD_RAGAS.find((r) => r.id === id);
-    if (preset) {
-      patchEngine({ tanpuraString1L: preset.tanpuraString1 });
-    }
+    if (preset) patchEngine({ tanpuraString1L: preset.tanpuraString1 });
   };
 
   const formatClock = (totalSec: number) => {
@@ -117,7 +165,7 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.container}>
-        {/* DMF Branded Header (Mukund Dev | Dhrupad Music Foundation • Est. 2020) */}
+        {/* DMF Branded Header */}
         <View style={styles.headerCard}>
           <View style={styles.headerTop}>
             <Image source={require('./assets/icon.png')} style={styles.dmfLogo} />
@@ -142,12 +190,9 @@ export default function App() {
                 {engineState.isPlaying ? '■ Stop Drone' : '▶ Start Jodi Tanpura'}
               </Text>
             </Pressable>
-
             <Pressable
               onPress={() => {
-                if (!engineState.isPlaying && engineRef.current) {
-                  engineRef.current.start();
-                }
+                if (!engineState.isPlaying && engineRef.current) engineRef.current.start();
                 patchEngine({ isPakhawajEnabled: !engineState.isPakhawajEnabled, isPlaying: true });
               }}
               style={[
@@ -162,11 +207,11 @@ export default function App() {
           </View>
         </View>
 
-        {/* Adhara Shadja (Sa) & Curriculum Raga Quick Bar */}
+        {/* Global Sa & Raga Quick Bar */}
         <View style={styles.card}>
           <View style={styles.rowBetween}>
-            <Text style={styles.sectionLabel}>Adhara Shadja (Sa)</Text>
-            <Text style={styles.monoValue}>{effectiveSaHz.toFixed(2)} Hz</Text>
+            <Text style={styles.sectionLabel}>Adhara Shadja (Sa) &amp; Curriculum Raga</Text>
+            <Text style={styles.monoValue}>{effectiveSaHz.toFixed(1)} Hz</Text>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
             {SA_PRESETS.map((preset) => {
@@ -178,66 +223,79 @@ export default function App() {
                   style={[styles.chip, selected && styles.chipActive]}
                 >
                   <Text style={[styles.chipText, selected && styles.chipTextActive]}>
-                    {preset.note} ({preset.register[0]})
+                    {preset.note}
                   </Text>
                 </Pressable>
               );
             })}
           </ScrollView>
-
-          <View style={[styles.rowBetween, { marginTop: 10 }]}>
-            <Text style={styles.mutedText}>Gundecha Brothers 22-Shruti Standard</Text>
-            <View style={styles.segmentGroup}>
-              {(['JI', 'TET'] as Temperament[]).map((mode) => (
-                <Pressable
-                  key={mode}
-                  onPress={() => patchEngine({ temperament: mode })}
-                  style={[
-                    styles.segmentBtn,
-                    engineState.temperament === mode && styles.segmentBtnActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      engineState.temperament === mode && styles.segmentTextActive,
-                    ]}
-                  >
-                    {mode === 'JI' ? '22-Shruti Pure' : '12-TET'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            {DHRUPAD_RAGAS.map((r) => (
+              <Pressable
+                key={r.id}
+                onPress={() => selectRaga(r.id)}
+                style={[
+                  styles.chip,
+                  r.featured && styles.chipFeaturedBorder,
+                  ragaId === r.id && styles.chipActive,
+                ]}
+              >
+                <Text style={[styles.chipText, ragaId === r.id && styles.chipTextActive]}>
+                  {r.featured ? `★ ${r.name}` : r.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
         </View>
 
-        {/* Tab Navigation */}
-        <View style={styles.tabBar}>
+        {/* 5-Pillar Dhrupad Practice Navigation */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabScroll}>
           {(
             [
-              ['drone', 'Jodi Tanpura'],
-              ['pakhawaj', 'Pakhawaj Taal'],
-              ['riyaaz', 'Ragas & Shruti'],
+              ['studio', '1. Drone & Taal'],
+              ['kharaj', '2. Kharaj'],
+              ['gamak', '3. Gamak (Pa–Sa)'],
+              ['chhand', '4. Chhand (11×16)'],
+              ['bandish', '5. Bandish'],
             ] as Array<[ActiveTab, string]>
           ).map(([key, label]) => (
             <Pressable
               key={key}
               onPress={() => setTab(key)}
-              style={[styles.tabItem, tab === key && styles.tabItemActive]}
+              style={[styles.tabPill, tab === key && styles.tabItemActive]}
             >
               <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
 
-        {/* TAB 1: JODI TANPURA */}
-        {tab === 'drone' && (
+        {/* TAB 1: STUDIO (TANPURA & PAKHAWAJ) */}
+        {tab === 'studio' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Dual Stereo Jawari Tanpura</Text>
-            <Text style={styles.mutedText}>
-              5-beat Dhrupad cycle ({engineState.tanpuraString1L} · Sa · Sa · Kharaj Sạ) • Active:{' '}
-              {activeRaga.name}
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>Jodi Tanpura &amp; Pakhawaj</Text>
+              <View style={styles.segmentGroup}>
+                {(['JI', 'TET'] as Temperament[]).map((mode) => (
+                  <Pressable
+                    key={mode}
+                    onPress={() => patchEngine({ temperament: mode })}
+                    style={[
+                      styles.segmentBtn,
+                      engineState.temperament === mode && styles.segmentBtnActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        engineState.temperament === mode && styles.segmentTextActive,
+                      ]}
+                    >
+                      {mode === 'JI' ? '22-Shruti' : '12-TET'}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
 
             <View style={styles.tanpuraPair}>
               {(['L', 'R'] as const).map((side) => {
@@ -266,16 +324,12 @@ export default function App() {
               })}
             </View>
 
-            <Text style={[styles.sectionLabel, { marginTop: 12 }]}>First String Tuning</Text>
             <View style={styles.wrapRow}>
               {(['Pa', 'Ma', 'Ni', 'ni', 'Dha', 'Sa'] as TanpuraFirstString[]).map((s1) => (
                 <Pressable
                   key={s1}
                   onPress={() => patchEngine({ tanpuraString1L: s1 })}
-                  style={[
-                    styles.chip,
-                    engineState.tanpuraString1L === s1 && styles.chipActive,
-                  ]}
+                  style={[styles.chip, engineState.tanpuraString1L === s1 && styles.chipActive]}
                 >
                   <Text
                     style={[
@@ -283,42 +337,11 @@ export default function App() {
                       engineState.tanpuraString1L === s1 && styles.chipTextActive,
                     ]}
                   >
-                    {s1}
+                    Str 1: {s1}
                   </Text>
                 </Pressable>
               ))}
             </View>
-
-            <View style={[styles.stepperRow, { marginTop: 12 }]}>
-              <Text style={styles.mutedText}>Pluck Speed: {engineState.tanpuraBpm} BPM</Text>
-              <View style={styles.stepperBtns}>
-                <Pressable
-                  onPress={() => patchEngine({ tanpuraBpm: Math.max(36, engineState.tanpuraBpm - 4) })}
-                  style={styles.stepBtn}
-                >
-                  <Text style={styles.stepBtnText}>-</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => patchEngine({ tanpuraBpm: Math.min(92, engineState.tanpuraBpm + 4) })}
-                  style={styles.stepBtn}
-                >
-                  <Text style={styles.stepBtnText}>+</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {/* TAB 2: PAKHAWAJ TAAL */}
-        {tab === 'pakhawaj' && (
-          <View style={styles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.cardTitle}>{activeTaal.name}</Text>
-              <Text style={styles.monoValue}>
-                {engineState.pakhawajBpm} BPM • {classifyLayaName(engineState.pakhawajBpm)}
-              </Text>
-            </View>
-            <Text style={styles.mutedText}>{activeTaal.description}</Text>
 
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
               {PAKHAWAJ_TAALS.map((t) => (
@@ -331,39 +354,15 @@ export default function App() {
                   style={[styles.chip, engineState.taalId === t.id && styles.chipActive]}
                 >
                   <Text style={[styles.chipText, engineState.taalId === t.id && styles.chipTextActive]}>
-                    {t.name} ({t.matras})
+                    {t.name}
                   </Text>
                 </Pressable>
               ))}
             </ScrollView>
 
-            <View style={styles.matraGrid}>
-              {activeTaal.bols.map((bol, idx) => {
-                const isCurrent = engineState.isPakhawajEnabled && activeMatra === idx;
-                const sign = activeTaal.signs[idx];
-                const isSam = idx === 0;
-                return (
-                  <Pressable
-                    key={idx}
-                    onPress={() => engineRef.current?.auditionPakhawajBol(bol)}
-                    style={[
-                      styles.matraCell,
-                      isSam && styles.matraCellSamBorder,
-                      isCurrent && styles.matraCellActive,
-                    ]}
-                  >
-                    <Text style={styles.matraIndex}>
-                      {idx + 1} {sign ? `(${sign})` : ''}
-                    </Text>
-                    <Text style={[styles.matraBol, isCurrent && styles.matraBolActive]}>{bol}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
             <View style={styles.stepperRow}>
               <Text style={styles.mutedText}>
-                Active Bol: {activeBol} • Layakari {engineState.layakari}x
+                {activeTaal.name} • {engineState.pakhawajBpm} BPM ({classifyLayaName(engineState.pakhawajBpm)}) • Bol: {activeBol}
               </Text>
               <View style={styles.stepperBtns}>
                 <Pressable
@@ -382,73 +381,232 @@ export default function App() {
                 >
                   <Text style={styles.stepBtnText}>+6</Text>
                 </Pressable>
-                {([1, 2, 3, 4] as LayakariMultiplier[]).map((mult) => (
-                  <Pressable
-                    key={mult}
-                    onPress={() => patchEngine({ layakari: mult })}
-                    style={[
-                      styles.stepBtn,
-                      engineState.layakari === mult && styles.chipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.stepBtnText,
-                        engineState.layakari === mult && styles.chipTextActive,
-                      ]}
-                    >
-                      {mult}x
-                    </Text>
-                  </Pressable>
-                ))}
               </View>
             </View>
           </View>
         )}
 
-        {/* TAB 3: GUNDECHA BROTHERS RAGA & SHRUTI CURRICULUM */}
-        {tab === 'riyaaz' && (
+        {/* TAB 2: KHARAJ MORNING MANDRA SADHANA */}
+        {tab === 'kharaj' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Gundecha Brothers Dhrupad Curriculum Ragas</Text>
+            <Text style={styles.cardTitle}>Morning Kharaj Sadhana (Mandra Saptak)</Text>
             <Text style={styles.mutedText}>
-              Primary Student Ragas: Bhupali • Charukeshi • Adana • Hamsadhwani
+              Gundecha Brothers morning lower-octave chest resonance discipline + Guruji reference audio slot.
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-              {DHRUPAD_RAGAS.map((r) => (
-                <Pressable
-                  key={r.id}
-                  onPress={() => selectRaga(r.id)}
+            {KHARAJ_MANDRA_LADDER.map((step) => {
+              const hz = getSwaraFrequency(
+                step.swaraId,
+                effectiveSaHz,
+                step.octaveOffset,
+                engineState.temperament
+              );
+              return (
+                <View key={step.id} style={styles.kharajRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.shrutiName}>
+                      {step.label} — <Text style={styles.monoValue}>{hz.toFixed(1)} Hz</Text>
+                    </Text>
+                    <Text style={styles.mutedText}>{step.guidance}</Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        {/* TAB 3: GAMAK PRACTICE (PA-SA -> CHHAND IN GAMAK) */}
+        {tab === 'gamak' && (
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>Gamak Sadhana (Pa–Sa → Chhand)</Text>
+              <Text style={styles.monoValue}>Pa–Sa Time: {formatClock(gamakSeconds)}</Text>
+            </View>
+            <Text style={styles.mutedText}>
+              Stage 1: Sustained diaphragm bounce on Mandra/Madhya Pa–Sa ({getSwaraFrequency('Pa', effectiveSaHz, -1, engineState.temperament).toFixed(1)} Hz ↔ {effectiveSaHz.toFixed(1)} Hz). Stage 2: Apply the same Gamak weight to the 11 Narayan/Hari Chhands.
+            </Text>
+
+            <View style={styles.transportRow}>
+              <Pressable
+                onPress={() => setGamakStage('pasa')}
+                style={[styles.secondaryBtn, gamakStage === 'pasa' && styles.secondaryBtnActive, { flex: 1 }]}
+              >
+                <Text style={styles.secondaryBtnText}>Stage 1: Long Pa–Sa</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setGamakStage('chhand');
+                  setTab('chhand');
+                }}
+                style={[styles.primaryBtn, { flex: 1 }]}
+              >
+                <Text style={styles.primaryBtnText}>Transition to Chhand →</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+        {/* TAB 4: 11 CHHANDS (16-BEAT VISUAL TAAL SYNCHRONIZER) */}
+        {tab === 'chhand' && (
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>
+                Chhand #{currentChhand.number} / 11 ({currentChhand.groupingFormula})
+              </Text>
+              <Pressable
+                onPress={() => setAutoAdvanceChhand((v) => !v)}
+                style={[styles.segmentBtn, autoAdvanceChhand && styles.segmentBtnActive]}
+              >
+                <Text style={[styles.segmentText, autoAdvanceChhand && styles.segmentTextActive]}>
+                  {autoAdvanceChhand ? 'Auto 1→11' : 'Loop Line'}
+                </Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.chhandHeroText}>{currentChhand.text}</Text>
+
+            <View style={styles.wrapRow}>
+              <Pressable
+                onPress={() => startSynchronized16BeatChhand('aditaal16')}
+                style={[
+                  styles.chip,
+                  engineState.isPakhawajEnabled && engineState.taalId === 'aditaal16' && styles.chipActive,
+                ]}
+              >
+                <Text
                   style={[
-                    styles.chip,
-                    r.featured && styles.chipFeaturedBorder,
-                    ragaId === r.id && styles.chipActive,
+                    styles.chipText,
+                    engineState.isPakhawajEnabled && engineState.taalId === 'aditaal16' && styles.chipTextActive,
                   ]}
                 >
-                  <Text style={[styles.chipText, ragaId === r.id && styles.chipTextActive]}>
-                    {r.featured ? `★ ${r.name}` : r.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+                  ▶ Sync Pakhawaj Adi Taal (16)
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => startSynchronized16BeatChhand('teentaal16')}
+                style={[
+                  styles.chip,
+                  engineState.isPakhawajEnabled && engineState.taalId === 'teentaal16' && styles.chipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    engineState.isPakhawajEnabled && engineState.taalId === 'teentaal16' && styles.chipTextActive,
+                  ]}
+                >
+                  ▶ Sync Teentaal (16)
+                </Text>
+              </Pressable>
+            </View>
 
-            <Text style={[styles.mutedText, { marginTop: 8 }]}>{activeRaga.pedagogyNote}</Text>
-
-            <View style={styles.shrutiList}>
-              {activeRaga.swaras.map((swId) => {
-                const def = SHRUTI_MAP[swId];
-                const cents = getSwaraCents(swId, engineState.temperament);
-                const hz = getSwaraFrequency(swId, effectiveSaHz, 0, engineState.temperament);
+            {/* 16-Beat Synchronized Syllable + Taal Vibhag Matrix */}
+            <View style={styles.matraGrid}>
+              {currentChhand.syllables16.map((item, mIdx) => {
+                const isCurrent =
+                  engineState.isPakhawajEnabled &&
+                  activeTaal.matras === 16 &&
+                  activeMatra === mIdx;
+                const vibhagSign = mIdx === 0 ? 'X' : mIdx === 4 ? '2' : mIdx === 8 ? '0' : mIdx === 12 ? '3' : '';
                 return (
-                  <View key={swId} style={styles.shrutiRow}>
-                    <Text style={styles.shrutiName}>{def.name}</Text>
-                    <Text style={styles.shrutiRatio}>
-                      {def.num}/{def.den} ({cents.toFixed(1)}c)
+                  <View
+                    key={mIdx}
+                    style={[
+                      styles.matraCell,
+                      item.isWordHead && styles.matraCellSamBorder,
+                      isCurrent && styles.matraCellActive,
+                    ]}
+                  >
+                    <Text style={styles.matraIndex}>
+                      {mIdx + 1} {vibhagSign ? `[${vibhagSign}]` : ''}
                     </Text>
-                    <Text style={styles.shrutiHz}>{hz.toFixed(2)} Hz</Text>
+                    <Text style={[styles.matraBol, isCurrent && styles.matraBolActive]}>
+                      {item.syllable}
+                    </Text>
                   </View>
                 );
               })}
             </View>
+
+            {/* All 11 Chhand Lines Selector */}
+            <View style={{ marginTop: 10, gap: 6 }}>
+              {CHHAND_11_LINES.map((line, idx) => (
+                <Pressable
+                  key={line.number}
+                  onPress={() => setSelectedChhandIdx(idx)}
+                  style={[
+                    styles.chhandListRow,
+                    selectedChhandIdx === idx && styles.chhandListRowActive,
+                  ]}
+                >
+                  <Text style={styles.monoValue}>{line.number}.</Text>
+                  <Text style={styles.shrutiName}>{line.text}</Text>
+                  <Text style={styles.mutedText}>{line.groupingFormula}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* TAB 5: BANDISH FRAGMENTS (WHATSAPP CLIPS, LOOP & AUTO-SWARA LIPI) */}
+        {tab === 'bandish' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              {activeRaga.name} — Bandish Fragments &amp; Auto-Swara Lipi
+            </Text>
+            <Text style={styles.mutedText}>
+              Import Guruji&apos;s WhatsApp voice fragments to play once or in continuous loop, and auto-extract Raga-locked Sargam notation &amp; lyrics.
+            </Text>
+
+            {fragments.map((frag) => (
+              <View key={frag.id} style={styles.bandishBox}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.sectionLabel}>{frag.title}</Text>
+                  <Pressable
+                    onPress={() =>
+                      setFragments((prev) =>
+                        prev.map((f) =>
+                          f.id === frag.id
+                            ? { ...f, loopMode: f.loopMode === 'loop' ? 'once' : 'loop' }
+                            : f
+                        )
+                      )
+                    }
+                    style={[styles.segmentBtn, frag.loopMode === 'loop' && styles.segmentBtnActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        frag.loopMode === 'loop' && styles.segmentTextActive,
+                      ]}
+                    >
+                      {frag.loopMode === 'loop' ? '∞ Loop' : '1x Once'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <Text style={styles.mutedText}>Sahitya (Lyrics):</Text>
+                <TextInput
+                  value={frag.lyrics}
+                  onChangeText={(txt) =>
+                    setFragments((prev) =>
+                      prev.map((f) => (f.id === frag.id ? { ...f, lyrics: txt } : f))
+                    )
+                  }
+                  style={styles.textInput}
+                />
+
+                <Text style={styles.mutedText}>Auto-Extracted Swaras (Sargam Lipi):</Text>
+                <TextInput
+                  value={frag.sargam}
+                  onChangeText={(txt) =>
+                    setFragments((prev) =>
+                      prev.map((f) => (f.id === frag.id ? { ...f, sargam: txt } : f))
+                    )
+                  }
+                  style={styles.textInput}
+                />
+              </View>
+            ))}
           </View>
         )}
       </ScrollView>
@@ -456,14 +614,6 @@ export default function App() {
   );
 }
 
-/**
- * Color System extracted from Mukund Dev's website (mukunddev.music.blog)
- * and the Dhrupad Music Foundation (DMF, Bhubaneswar) emblem:
- * - Deep Peacock Teal (#071D26 / #004A59 / #0D2B38)
- * - Surya Triangle Gold (#FCB900)
- * - Sacred Sa Vermilion Crimson (#CF2E2E)
- * - Warm Ivory (#FAF8F2)
- */
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
@@ -534,6 +684,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   stopBtn: {
     backgroundColor: '#CF2E2E',
@@ -541,7 +692,7 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     color: '#071D26',
     fontWeight: '700',
-    fontSize: 14,
+    fontSize: 13.5,
   },
   stopBtnText: {
     color: '#FAF8F2',
@@ -554,6 +705,7 @@ const styles = StyleSheet.create({
     borderColor: '#1B495C',
     backgroundColor: '#071D26',
     justifyContent: 'center',
+    alignItems: 'center',
   },
   secondaryBtnActive: {
     borderColor: '#FCB900',
@@ -595,6 +747,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   chipRow: {
     marginTop: 6,
@@ -652,18 +805,17 @@ const styles = StyleSheet.create({
   segmentTextActive: {
     color: '#071D26',
   },
-  tabBar: {
+  tabScroll: {
     flexDirection: 'row',
-    gap: 8,
   },
-  tabItem: {
-    flex: 1,
+  tabPill: {
+    paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 10,
     backgroundColor: '#0D2B38',
     borderWidth: 1,
     borderColor: '#1B495C',
-    alignItems: 'center',
+    marginRight: 8,
   },
   tabItemActive: {
     backgroundColor: '#FCB900',
@@ -671,7 +823,7 @@ const styles = StyleSheet.create({
   },
   tabText: {
     color: '#A5C7D3',
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   tabTextActive: {
@@ -680,7 +832,7 @@ const styles = StyleSheet.create({
   tanpuraPair: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 8,
+    marginTop: 6,
   },
   tanpuraBox: {
     flex: 1,
@@ -702,7 +854,7 @@ const styles = StyleSheet.create({
   },
   stringPill: {
     flex: 1,
-    height: 54,
+    height: 50,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#1B495C',
@@ -742,6 +894,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  kharajRow: {
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#133746',
+  },
+  chhandHeroText: {
+    color: '#FCB900',
+    fontSize: 16,
+    fontWeight: '700',
+    backgroundColor: '#071D26',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#1B495C',
+  },
   matraGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -752,8 +919,8 @@ const styles = StyleSheet.create({
     width: '23%',
     backgroundColor: '#071D26',
     borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 5,
     borderWidth: 1,
     borderColor: '#1B495C',
     alignItems: 'center',
@@ -778,33 +945,42 @@ const styles = StyleSheet.create({
   matraBolActive: {
     color: '#071D26',
   },
-  shrutiList: {
-    marginTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#1B495C',
-  },
-  shrutiRow: {
+  chhandListRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#133746',
+    alignItems: 'center',
+    gap: 8,
+    padding: 9,
+    borderRadius: 8,
+    backgroundColor: '#071D26',
+    borderWidth: 1,
+    borderColor: '#133746',
+  },
+  chhandListRowActive: {
+    borderColor: '#FCB900',
+    backgroundColor: '#123A4A',
   },
   shrutiName: {
     color: '#FAF8F2',
-    fontSize: 12,
-    flex: 1.3,
-  },
-  shrutiRatio: {
-    color: '#9CC2CE',
-    fontSize: 12,
+    fontSize: 12.5,
     flex: 1,
   },
-  shrutiHz: {
-    color: '#FCB900',
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'right',
-    flex: 0.8,
+  bandishBox: {
+    backgroundColor: '#071D26',
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#1B495C',
+    gap: 6,
+    marginTop: 6,
+  },
+  textInput: {
+    backgroundColor: '#0D2B38',
+    color: '#FAF8F2',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#1B495C',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
   },
 });
