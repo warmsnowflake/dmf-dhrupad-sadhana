@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Mukund Dev • Dhrupad Music Foundation — Student Sadhana App</title>
-  <meta name="description" content="Dhrupad student practice app for disciples of Shri Mukund Dev Sahoo (Dhrupad Music Foundation) in the Padma Shri Gundecha Brothers tradition — Kharaj, Pa-Sa Gamak, 11 16-Beat Narayan/Hari Chhands, Bandish WhatsApp Auto-Swara Studio, Jodi Tanpura & Pakhawaj." />
+  <meta name="description" content="Dhrupad student practice app for disciples of Shri Mukund Dev Sahoo (Dhrupad Music Foundation) in the Padma Shri Gundecha Brothers tradition — Kharaj down to Lower Sa, Pa-Sa Gamak (0.2-40 BPM), 11 16-Beat Narayan/Hari Chhands, Bandish Loop Studio, Jodi Tanpura & Pakhawaj." />
   <meta name="theme-color" content="#004A59" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Dhrupad Sadhana" />
   <meta property="og:title" content="Mukund Dev • DMF Dhrupad Student Sadhana App" />
-  <meta property="og:description" content="Kharaj, Pa-Sa Gamak, 11 16-Beat Narayan/Hari Chhands, Bandish WhatsApp Loop & Auto-Swara Studio in the Padma Shri Gundecha Brothers tradition." />
+  <meta property="og:description" content="Kharaj down to Lower Sa, Pa-Sa Gamak (0.2-40 BPM), 11 16-Beat Narayan/Hari Chhands, and Bandish WhatsApp Loop Studio in the Padma Shri Gundecha Brothers tradition." />
   <meta property="og:image" content="./icon-512.png" />
   <link rel="icon" type="image/png" href="./favicon.png" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
@@ -121,7 +121,7 @@
     <!-- 5-Pillar Dhrupad Student Practice Navigation -->
     <nav class="tab-strip" aria-label="Dhrupad Practice Areas">
       <button id="tab-chhand" class="tab-btn active" onclick="switchTab('chhand')">1. Chhand (11 × 16-Beat)</button>
-      <button id="tab-bandish" class="tab-btn" onclick="switchTab('bandish')">2. Bandish &amp; Auto-Swaras</button>
+      <button id="tab-bandish" class="tab-btn" onclick="switchTab('bandish')">2. Bandish</button>
       <button id="tab-gamak" class="tab-btn" onclick="switchTab('gamak')">3. Gamak (Pa–Sa)</button>
       <button id="tab-kharaj" class="tab-btn" onclick="switchTab('kharaj')">4. Kharaj (Mandra)</button>
       <button id="tab-studio" class="tab-btn" onclick="switchTab('studio')">5. Tanpura, Pakhawaj &amp; Tuner</button>
@@ -229,8 +229,8 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">Dhrupad Bandish Fragments — WhatsApp Loop &amp; Auto-Swara Studio</h2>
-            <p class="card-sub">Import Guruji&apos;s WhatsApp Bandish voice notes, play once / loop / call-&amp;-response, and automatically extract Raga Swaras &amp; Lyrics</p>
+            <h2 class="card-title">Dhrupad Bandish Fragments — WhatsApp Loop &amp; Practice Studio</h2>
+            <p class="card-sub">Import Guruji&apos;s WhatsApp Bandish voice notes, play once / loop / call-&amp;-response, and keep Sahitya lyrics &amp; Swara Lipi notes with each clip</p>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap;">
             <label class="btn btn-gold" style="cursor:pointer;">
@@ -242,7 +242,7 @@
           </div>
         </div>
 
-        <div class="controls-3col" style="margin-bottom:4px;">
+        <div class="controls-2col" style="margin-bottom:4px;">
           <div>
             <label for="selBandishPart" class="field-label"><span>Tag New Fragment Section</span></label>
             <select id="selBandishPart" class="select-input">
@@ -250,25 +250,6 @@
               <option value="Antara">Antara (2nd Ang)</option>
               <option value="Sanchari">Sanchari (3rd Ang)</option>
               <option value="Abhog">Abhog (4th Ang)</option>
-            </select>
-          </div>
-          <div>
-            <label for="selGuruSa" class="field-label"><span>Recording Sa (Auto Male/Female Octave)</span></label>
-            <select id="selGuruSa" class="select-input">
-              <option value="138.59" selected>C# / Kali 1 (Auto C#3 / C#4)</option>
-              <option value="130.81">C / Safed 1 (Auto C3 / C4)</option>
-              <option value="146.83">D / Safed 2 (Auto D3 / D4)</option>
-              <option value="155.56">D# / Kali 2 (Auto D#3 / D#4)</option>
-              <option value="164.81">E / Safed 3 (Auto E3 / E4)</option>
-              <option value="174.61">F / Safed 4 (Auto F3 / F4)</option>
-              <option value="185.00">F# / Kali 3 (Auto F#3 / F#4)</option>
-              <option value="196.00">G / Safed 5 (Auto G2 / G3)</option>
-              <option value="207.65">G# / Kali 4 (Auto G#2 / G#3)</option>
-              <option value="220.00">A / Safed 6 (Auto A2 / A3)</option>
-              <option value="233.08">A# / Kali 5 (Auto A#2 / A#3)</option>
-              <option value="246.94">B / Safed 7 (Auto B2 / B3)</option>
-              <option value="match">Match My Current Practice Sa</option>
-              <option value="auto">Auto-Detect Tonic from Audio</option>
             </select>
           </div>
           <div>
@@ -299,7 +280,7 @@
         <div class="card-head">
           <div>
             <h2 class="card-title">Gamak Sadhana — Long Pa–Sa Endurance → Gamak Chhand</h2>
-            <p class="card-sub">Practise sustained diaphragm bounce between Pancham and Shadja, then transition seamlessly into Gamak-style Chhand</p>
+            <p class="card-sub">Practise sustained diaphragm bounce between Pancham and Shadja (0.2 BPM to 40 BPM), then transition seamlessly into Gamak-style Chhand</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="btnGamakStart" class="btn btn-gold" onclick="toggleGamakPulse()">▶ Start Pa–Sa Gamak Guide</button>
@@ -336,14 +317,22 @@
             </div>
             <div>
               <label for="rngGamakBpm" class="field-label">
-                <span>Oscillation Speed</span>
-                <span id="lblGamakBpm" class="mono">76 BPM</span>
+                <span>Oscillation Speed (0.2–40 BPM)</span>
+                <span id="lblGamakBpm" class="mono">6.0 BPM (5.0s / note)</span>
               </label>
-              <input id="rngGamakBpm" type="range" min="40" max="168" value="76" oninput="document.getElementById('lblGamakBpm').textContent=this.value+' BPM'" />
+              <input id="rngGamakBpm" type="range" min="0.2" max="40" step="0.1" value="6.0" oninput="onGamakBpmInput(this.value)" />
+              <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">
+                <button type="button" class="btn btn-sm mono" style="padding:2px 7px;font-size:11px;" onclick="setGamakBpmPreset(0.2)">0.2</button>
+                <button type="button" class="btn btn-sm mono" style="padding:2px 7px;font-size:11px;" onclick="setGamakBpmPreset(1)">1</button>
+                <button type="button" class="btn btn-sm mono" style="padding:2px 7px;font-size:11px;" onclick="setGamakBpmPreset(4)">4</button>
+                <button type="button" class="btn btn-sm mono" style="padding:2px 7px;font-size:11px;" onclick="setGamakBpmPreset(10)">10</button>
+                <button type="button" class="btn btn-sm mono" style="padding:2px 7px;font-size:11px;" onclick="setGamakBpmPreset(20)">20</button>
+                <button type="button" class="btn btn-sm mono" style="padding:2px 7px;font-size:11px;" onclick="setGamakBpmPreset(40)">40 BPM</button>
+              </div>
             </div>
             <div style="display:flex;align-items:flex-end;padding-bottom:4px;">
               <label style="font-size:12.5px;display:flex;align-items:center;gap:7px;cursor:pointer;">
-                <input id="chkGamakSound" type="checkbox" checked style="accent-color:var(--gold);" />
+                <input id="chkGamakSound" type="checkbox" checked style="accent-color:var(--gold);" onchange="syncGamakSoundMute()" />
                 <span>Audible Pa–Sa Reference Tone</span>
               </label>
             </div>
@@ -376,8 +365,8 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">Morning Kharaj Sadhana — Lower Octave (Mandra Saptak)</h2>
-            <p class="card-sub">Tap any lower-octave Swara to hold a warm reference tone, or enable Live Mic to track your Mandra pitch stability</p>
+            <h2 class="card-title">Morning Kharaj Sadhana — Lower Octave (Down to Lower Sạ)</h2>
+            <p class="card-sub">Tap any Mandra Swara from Madhya Sa all the way down to Lower Sa (Sạ) for a warm reference tone, or enable Live Mic to track lower-octave stability</p>
           </div>
           <button class="btn btn-gold btn-sm mic-toggle-btn" onclick="toggleMic()">Enable Live Mic</button>
         </div>
@@ -641,25 +630,6 @@
       </ul>
       <button id="btnNativePrompt" class="btn btn-gold" style="width:100%;display:none;margin-bottom:8px;" onclick="triggerDeferredInstall()">Install App Now</button>
       <button class="btn" style="width:100%;" onclick="closeInstallModal()">Close</button>
-    </div>
-  </div>
-
-  <!-- Optional AI Multimodal Lyrics + Swara Modal -->
-  <div id="aiModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeAiModal()">
-    <div class="modal-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;font-size:15.5px;color:var(--gold);">AI Bandish Lyrics &amp; Swara Transcriber</h3>
-        <button class="btn btn-sm" onclick="closeAiModal()">✕</button>
-      </div>
-      <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px;">
-        Note: <strong>✨ Auto-Extract Swaras (DSP)</strong> already runs 100% offline with no API key! To also auto-transcribe sung Hindi / Braj / Sanskrit <em>Sahitya</em> lyrics from WhatsApp audio using Gemini 2.5 Flash, enter a Gemini API key (stored only in your browser):
-      </p>
-      <input id="inpGeminiKey" type="password" class="text-input mono" placeholder="AIza..." style="margin-bottom:10px;" />
-      <div id="aiStatusMsg" style="font-size:12px;color:var(--gold);margin-bottom:10px;"></div>
-      <div style="display:flex;gap:8px;">
-        <button class="btn btn-gold" style="flex:1;" onclick="runGeminiAudioTranscription()">Transcribe Lyrics &amp; Swaras</button>
-        <button class="btn" onclick="closeAiModal()">Cancel</button>
-      </div>
     </div>
   </div>
 

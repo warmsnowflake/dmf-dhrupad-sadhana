@@ -117,7 +117,13 @@ const KHARAJ_STEPS = [
   { id: 'n1-1', label: 'ṇ₁ (Komal Nị)',    sw: 'n1', oct: -1, tip: 'Pure 16/9 Mandra Komal Nishad for Charukeshi, Adana, Malkauns & Bairagi.' },
   { id: 'dh-1', label: 'Dhạ (Mandra)',     sw: 'D2', oct: -1, tip: 'Sustain steady Mandra Dhaivat (key foundation for Raga Bhupali Mandra Aalap).' },
   { id: 'd1-1', label: 'ḍ₁ (Komal Dhạ)',   sw: 'd1', oct: -1, tip: 'Deep 128/81 Mandra Komal Dhaivat for Bhairav, Charukeshi, Adana & Malkauns.' },
-  { id: 'pa-1', label: 'Pạ (Mandra)',      sw: 'Pa', oct: -1, tip: 'Rest effortlessly on Mandra Pancham; listen to overtones locking with your Kharaj string.' }
+  { id: 'pa-1', label: 'Pạ (Mandra)',      sw: 'Pa', oct: -1, tip: 'Rest effortlessly on Mandra Pancham; listen to overtones locking with your Kharaj string.' },
+  { id: 'ma-1', label: 'Mạ (Mandra)',      sw: 'M1', oct: -1, tip: 'Relax the larynx completely into Mandra Madhyam; keep breath warm and unforced.' },
+  { id: 'ga-1', label: 'Gạ (Mandra)',      sw: 'G1', oct: -1, tip: 'Deep chest resonance on Mandra Gandhar (pillar for Bhupali, Charukeshi & Hamsadhwani).' },
+  { id: 'g1-1', label: 'g̣₁ (Komal Gạ)',    sw: 'g1', oct: -1, tip: 'Mandra Komal Gandhar for Adana & Malkauns lower-octave stillness.' },
+  { id: 're-1', label: 'Rẹ (Mandra)',      sw: 'R2', oct: -1, tip: 'Approach Lower Sa calmly through steady Mandra Rishabh without forcing throat volume.' },
+  { id: 'r1-1', label: 'ṛ₁ (Komal Rẹ)',    sw: 'r1', oct: -1, tip: 'Morning Bhairav & Bairagi Ati-Komal Rishabh settling effortlessly toward Lower Sa.' },
+  { id: 'sa-1', label: 'Sạ (Lower Sa)',    sw: 'Sa', oct: -1, tip: 'Full lower-octave Kharaj anchor (Lower Sa): effortless cavernous breath merging with the Kharaj string.' }
 ];
 
 // --- 2. WEB AUDIO ENGINE ---
@@ -136,6 +142,8 @@ let chhandAvartanCounter = 0;
 let isChhandSyncPlaying = false;
 let isChhandVoiceGuide = false;
 let isGamakPulseOn = false, gamakTimer = null, gamakBeatToggle = false, gamakSeconds = 0, gamakCycles = 0;
+let gamakLastTickAt = 0, gamakRunTickFn = null;
+let activeGamakOsc = null, activeGamakFilter = null, activeGamakGain = null;
 let activeKharajOsc = null, activeKharajGain = null, activeKharajId = null;
 let kharajHoldSec = 0;
 
@@ -671,14 +679,95 @@ function toggleKharajReferenceTone(step) {
   renderKharajLadder();
 }
 
+function getGamakBpm() {
+  const raw = parseFloat(document.getElementById('rngGamakBpm')?.value || '6');
+  return Math.min(40, Math.max(0.2, Number.isFinite(raw) ? raw : 6));
+}
+
+function formatGamakNoteHold(bpm) {
+  const holdSec = 30 / bpm;
+  return holdSec >= 10 ? `${holdSec.toFixed(0)}s / note` : `${holdSec.toFixed(1)}s / note`;
+}
+
+function onGamakBpmInput(val) {
+  const bpm = Math.min(40, Math.max(0.2, parseFloat(val) || 6));
+  const lbl = document.getElementById('lblGamakBpm');
+  if (lbl) lbl.textContent = `${bpm.toFixed(1)} BPM (${formatGamakNoteHold(bpm)})`;
+  if (isGamakPulseOn && gamakRunTickFn) {
+    if (gamakTimer) clearTimeout(gamakTimer);
+    const newStepMs = (60 / bpm) * 500;
+    const elapsed = performance.now() - gamakLastTickAt;
+    const remaining = Math.max(25, newStepMs - elapsed);
+    gamakTimer = setTimeout(gamakRunTickFn, remaining);
+  }
+}
+
+function setGamakBpmPreset(val) {
+  const rng = document.getElementById('rngGamakBpm');
+  if (rng) rng.value = String(val);
+  onGamakBpmInput(val);
+}
+
+function stopGamakSustainedTone() {
+  if (activeGamakOsc) {
+    try { activeGamakOsc.stop(); } catch (_) {}
+    activeGamakOsc = null;
+    activeGamakFilter = null;
+    activeGamakGain = null;
+  }
+}
+
+function syncGamakSoundMute() {
+  const soundOn = document.getElementById('chkGamakSound')?.checked;
+  if (!isGamakPulseOn || !soundOn) {
+    stopGamakSustainedTone();
+  } else if (ctx && !activeGamakOsc) {
+    const reg = document.getElementById('selGamakReg')?.value || 'mandra';
+    const paFreq = reg === 'mandra' ? swaraHz('Pa', -1) : swaraHz('Pa', 0);
+    const saFreq = reg === 'taar' ? swaraHz('Sa', 1) : swaraHz('Sa', 0);
+    const targetHz = gamakBeatToggle ? paFreq : saFreq;
+    ensureAndGlideGamakTone(targetHz, 0.08);
+  }
+}
+
+function ensureAndGlideGamakTone(targetHz, stepSec) {
+  if (!ctx) return;
+  const now = ctx.currentTime + 0.005;
+  if (!activeGamakOsc) {
+    const osc = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    osc.setPeriodicWave(bodyWave);
+    osc.frequency.setValueAtTime(targetHz, now);
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(targetHz * 4.5, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.15, now + 0.05);
+    osc.connect(f); f.connect(g); g.connect(masterBus);
+    osc.start(now);
+    activeGamakOsc = osc;
+    activeGamakFilter = f;
+    activeGamakGain = g;
+    return;
+  }
+  const glideSec = Math.min(0.16, Math.max(0.04, stepSec * 0.2));
+  activeGamakOsc.frequency.cancelScheduledValues(now);
+  activeGamakOsc.frequency.setValueAtTime(Math.max(40, activeGamakOsc.frequency.value), now);
+  activeGamakOsc.frequency.exponentialRampToValueAtTime(targetHz, now + glideSec);
+  activeGamakFilter.frequency.setTargetAtTime(targetHz * 4.5, now, 0.05);
+  activeGamakGain.gain.cancelScheduledValues(now);
+  activeGamakGain.gain.setValueAtTime(0.19, now);
+  activeGamakGain.gain.exponentialRampToValueAtTime(0.13, now + Math.min(0.35, stepSec * 0.5));
+}
+
 function toggleGamakPulse() {
   initAudio();
   if (!isPlaying) toggleMasterPlay();
   isGamakPulseOn = !isGamakPulseOn;
   const btn = document.getElementById('btnGamakStart');
   if (!isGamakPulseOn) {
-    clearInterval(gamakTimer);
+    if (gamakTimer) clearTimeout(gamakTimer);
     gamakTimer = null;
+    gamakRunTickFn = null;
+    stopGamakSustainedTone();
     btn.textContent = '▶ Start Pa–Sa Gamak Guide';
     btn.className = 'btn btn-gold';
     document.getElementById('gamakNodePa').classList.remove('pulsing');
@@ -690,11 +779,12 @@ function toggleGamakPulse() {
 
   const runTick = () => {
     if (!isGamakPulseOn || !ctx) return;
+    gamakLastTickAt = performance.now();
     const reg = document.getElementById('selGamakReg').value;
     const paFreq = reg === 'mandra' ? swaraHz('Pa', -1) : swaraHz('Pa', 0);
     const saFreq = reg === 'taar' ? swaraHz('Sa', 1) : swaraHz('Sa', 0);
-    const bpm = parseFloat(document.getElementById('rngGamakBpm').value);
-    const stepMs = (60 / bpm) * 500; // Pa on half-beat, Sa on beat
+    const bpm = getGamakBpm();
+    const stepMs = (60 / bpm) * 500; // Pa on half-cycle, Sa on half-cycle (0.2 BPM = 150s each, 40 BPM = 0.75s each)
 
     gamakBeatToggle = !gamakBeatToggle;
     const targetHz = gamakBeatToggle ? paFreq : saFreq;
@@ -706,20 +796,13 @@ function toggleGamakPulse() {
     }
 
     if (document.getElementById('chkGamakSound').checked) {
-      const now = ctx.currentTime + 0.005;
-      const osc = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-      osc.type = 'sawtooth';
-      f.type = 'lowpass'; f.frequency.value = 600; f.Q.value = 2.0;
-      osc.frequency.setValueAtTime(gamakBeatToggle ? saFreq * 0.96 : paFreq, now);
-      osc.frequency.exponentialRampToValueAtTime(targetHz, now + 0.055);
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.12, now + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, now + Math.min(0.35, stepMs / 1000 * 0.9));
-      osc.connect(f); f.connect(g); g.connect(masterBus);
-      osc.start(now); osc.stop(now + 0.36);
+      ensureAndGlideGamakTone(targetHz, stepMs / 1000);
+    } else {
+      stopGamakSustainedTone();
     }
     gamakTimer = setTimeout(runTick, stepMs);
   };
+  gamakRunTickFn = runTick;
   runTick();
 }
 
@@ -797,17 +880,11 @@ async function handleTeacherFileUpload(category, inputEl) {
       mimeType: file.type || 'audio/ogg',
       loopMode: 'loop', // 'once' | 'loop' | 'call_response'
       speed: 1.0,
-      guruSaHz: parseFloat(document.getElementById('selGuruSa')?.value || '138.59'),
       lyrics: '',
       sargam: '',
-      extractedNotes: [],
       createdAt: Date.now()
     };
     await saveClipToDB(clip);
-    // Automatically run offline DSP Swara extraction on uploaded Bandish clips!
-    if (category === 'bandish') {
-      await autoExtractSwarasForClip(clip.id, false);
-    }
   }
   inputEl.value = '';
   await renderAllClipShelves();
@@ -903,16 +980,11 @@ async function addBhajoReExampleClip() {
     mimeType: 'audio/wav',
     loopMode: 'loop',
     speed: 1.0,
-    guruSaHz: cSharpSa,
     lyrics: 'Bha-jo-o re-e-e\nra-aa-m na-aa-m.',
-    sargam: '',
-    extractedNotes: [],
+    sargam: 'dha - ni - sa - re - re - re\nga - ma - re re - re - sa',
     createdAt: Date.now()
   };
-  const saSel = document.getElementById('selGuruSa');
-  if (saSel) saSel.value = '138.59';
   await saveClipToDB(clip);
-  await autoExtractSwarasForClip(clip.id, false);
   await renderAllClipShelves();
 }
 
@@ -920,12 +992,12 @@ async function addSampleGuruClip(category) {
   const ragaId = document.getElementById('selRaga').value;
   const raga = RAGAS[ragaId];
   const sa = getSaHz();
-  let title = '', seq = [], lyrics = '';
+  let title = '', seq = [], lyrics = '', sargam = '';
 
   if (category === 'kharaj') {
-    title = 'Sample Guruji Kharaj Descent (Sa → Pạ → Sa)';
-    seq = [['Sa',0,2],['N1',-1,2],['D2',-1,2],['Pa',-1,3],['D2',-1,2],['N1',-1,2],['Sa',0,3]];
-    lyrics = 'आ — — (Mandra Shadja to Pancham)';
+    title = 'Sample Guruji Kharaj Descent (Sa → Pạ → Sạ)';
+    seq = [['Sa',0,2],['N1',-1,2],['D2',-1,2],['Pa',-1,2],['M1',-1,2],['G1',-1,2],['R2',-1,2],['Sa',-1,4]];
+    lyrics = 'आ — — (Madhya Sa down to Lower Sạ)';
   } else if (category === 'gamak') {
     title = 'Sample Guruji Pạ–Sa Gamak Phrase';
     seq = [['Pa',-1,1],['Sa',0,1],['Pa',-1,1],['Sa',0,1],['Pa',-1,1],['Sa',0,1],['Pa',-1,1],['Sa',0,1]];
@@ -939,6 +1011,7 @@ async function addSampleGuruClip(category) {
     title = `${raga.title} — Sthayi Bandish Fragment (Demo)`;
     seq = raga.sampleMelody.map(([sw, oct]) => [sw, oct, 2]);
     lyrics = raga.sampleLyrics;
+    sargam = raga.sampleMelody.map(([sw]) => PLAIN_SARGAM_TOKEN[sw] || SWARAS[sw].sargam.toLowerCase()).join(' - ');
   }
 
   const blob = buildWavBlobFromMelody(seq, sa, category === 'chhand' ? 0.28 : 0.34);
@@ -952,16 +1025,11 @@ async function addSampleGuruClip(category) {
     mimeType: 'audio/wav',
     loopMode: 'loop',
     speed: 1.0,
-    guruSaHz: sa,
     lyrics,
-    sargam: '',
-    extractedNotes: [],
+    sargam,
     createdAt: Date.now()
   };
   await saveClipToDB(clip);
-  if (category === 'bandish') {
-    await autoExtractSwarasForClip(clip.id, false);
-  }
   await renderAllClipShelves();
 }
 
@@ -1004,22 +1072,6 @@ async function toggleClipPlayback(clipId) {
   const btn = document.getElementById(`clipplay-${clipId}`);
   if (btn) { btn.textContent = '■ Stop'; btn.className = 'btn btn-crimson btn-sm'; }
 
-  // Live Karaoke highlight on extracted Swara pills!
-  const updateKaraoke = () => {
-    if (!activeAudioPlayers.has(clipId)) return;
-    if (clip.extractedNotes && clip.extractedNotes.length > 0 && !audio.paused) {
-      const t = audio.currentTime;
-      clip.extractedNotes.forEach((n, idx) => {
-        const pill = document.getElementById(`swpill-${clipId}-${idx}`);
-        if (!pill) return;
-        const on = t >= n.startSec && t <= n.startSec + n.durationSec + 0.05;
-        pill.classList.toggle('active-note', on);
-      });
-    }
-    state.anim = requestAnimationFrame(updateKaraoke);
-  };
-  state.anim = requestAnimationFrame(updateKaraoke);
-
   audio.onended = () => {
     if (!activeAudioPlayers.has(clipId)) return;
     if (clip.loopMode === 'once') {
@@ -1058,8 +1110,7 @@ async function updateClipField(clipId, patch, rerender = true) {
   if (rerender) await renderAllClipShelves();
 }
 
-// --- CREATIVE BANDISH AUTO-SWARA DSP EXTRACTOR (MPM + VOCAL PREFILTER + SYLLABIC ONSET SPLIT) ---
-const CHROMATIC_12_KEYS = ['Sa', 'r2', 'R2', 'g2', 'G1', 'M1', 'M2', 'Pa', 'd2', 'D2', 'n1', 'N1'];
+// --- LIVE MICROPHONE PITCH TRACKER (KHARAJ DOWN TO LOWER SA + 22-SHRUTI GRAPH) ---
 const PLAIN_SARGAM_TOKEN = {
   Sa: 'sa', r1: 're', r2: 're', R1: 're', R2: 're',
   g1: 'ga', g2: 'ga', G1: 'ga', G2: 'ga',
@@ -1074,8 +1125,8 @@ function prefilterVocalPCM(pcm, sr) {
   const out = new Float32Array(n);
   if (!n) return out;
   const dt = 1 / sr;
-  // 1st-order High-pass at 72 Hz (removes mic handling thumps & plosive air)
-  const rcHp = 1 / (2 * Math.PI * 72);
+  // 1st-order High-pass at 48 Hz (removes mic handling thumps while preserving Lower Sạ down to 55–69 Hz)
+  const rcHp = 1 / (2 * Math.PI * 48);
   const alphaHp = rcHp / (rcHp + dt);
   let prevX = pcm[0], prevY = 0;
   for (let i = 0; i < n; i++) {
@@ -1084,8 +1135,7 @@ function prefilterVocalPCM(pcm, sr) {
     prevY = y;
     out[i] = y;
   }
-  // 2-pass cascaded low-pass at 560 Hz (-12 dB/oct roll-off: suppresses 500–900 Hz F1/F2 vowel formants
-  // while keeping Male C#3 (100–200 Hz) and Female C#4 (220–390 Hz) fundamentals crisp)
+  // 2-pass cascaded low-pass at 560 Hz (-12 dB/oct roll-off: suppresses 500–900 Hz F1/F2 vowel formants)
   const rcLp = 1 / (2 * Math.PI * 560);
   const alphaLp = dt / (rcLp + dt);
   for (let pass = 0; pass < 2; pass++) {
@@ -1098,46 +1148,7 @@ function prefilterVocalPCM(pcm, sr) {
   return out;
 }
 
-function medianArr(arr) {
-  if (!arr.length) return 0;
-  const s = [...arr].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : 0.5 * (s[m - 1] + s[m]);
-}
-
-function calibrateSaOctaveToVoice(pitchClassSaHz, voicedHzList) {
-  if (!voicedHzList.length) return pitchClassSaHz;
-  // 20th–80th percentile trimmed median prevents stray harmonic spikes from pulling Sa up an octave
-  const sorted = [...voicedHzList].sort((a, b) => a - b);
-  const lo = Math.floor(sorted.length * 0.2);
-  const hi = Math.max(lo + 1, Math.ceil(sorted.length * 0.8));
-  const medHz = medianArr(sorted.slice(lo, hi));
-  const idealSa = medHz / 1.12;
-
-  let bestSa = pitchClassSaHz, bestDist = Infinity;
-  [0.5, 1, 2, 4].forEach(mult => {
-    const cand = pitchClassSaHz * mult;
-    if (cand >= 75 && cand <= 440) {
-      const d = Math.abs(Math.log2(cand / idealSa));
-      if (d < bestDist) { bestDist = d; bestSa = cand; }
-    }
-  });
-  return bestSa;
-}
-
-function foldResidualFormantHarmonic(hz, refSaHz) {
-  const maxBandishHz = refSaHz * 2.32; // ~Taar Rė/Gȧ (+1455 cents)
-  const minBandishHz = refSaHz * 0.58; // ~Mandra Mạ (-940 cents)
-  if (hz > maxBandishHz) {
-    // 3rd harmonic formant lock first (3*Sa = Pȧ, 3*Re = ḏhȧ, 3*Ga = ni̇, 3*nị = Mȧ)
-    if (hz / 3 >= minBandishHz && hz / 3 <= refSaHz * 1.6) return hz / 3;
-    if (hz / 4 >= minBandishHz && hz / 4 <= refSaHz * 1.4) return hz / 4;
-    if (hz / 2 >= minBandishHz && hz / 2 <= maxBandishHz) return hz / 2;
-  }
-  return hz;
-}
-
-function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 680, rmsGate = 0.008) {
+function estimatePitchNSDF(buf, sr, minHz = 50, maxHz = 680, rmsGate = 0.008) {
   let sumSq = 0;
   for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
   if (Math.sqrt(sumSq / buf.length) < rmsGate) return null;
@@ -1158,7 +1169,6 @@ function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 680, rmsGate = 0.008) {
     nsdf[lag] = den > 0 ? (2 * num) / den : 0;
   }
 
-  // McLeod Pitch Method (MPM): record maximum peak in each positive lobe separated by <=0 crossings
   const keyMaxima = [];
   let inPos = false, lobeLag = -1, lobeVal = 0;
   let startLag = minLag;
@@ -1186,7 +1196,6 @@ function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 680, rmsGate = 0.008) {
   const cutoff = Math.max(0.46, 0.86 * globalMax);
   let chosen = keyMaxima.find(m => m.val >= cutoff) || keyMaxima[0];
 
-  // Multi-harmonic subharmonic verification (m = 4, 3, 2): catches 2nd, 3rd, and 4th vowel-formant harmonics!
   for (const mult of [4, 3, 2]) {
     const targetLag = chosen.lag * mult;
     if (targetLag <= maxLag) {
@@ -1204,345 +1213,6 @@ function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 680, rmsGate = 0.008) {
   const denom = y1 - 2 * y2 + y3;
   const delta = Math.abs(denom) > 1e-9 ? (0.5 * (y1 - y3)) / denom : 0;
   return sr / (bestLag + Math.max(-0.5, Math.min(0.5, delta)));
-}
-
-async function decodeClipAudioBuffer(blob) {
-  const arrBuf = await blob.arrayBuffer();
-  if (ctx) return await ctx.decodeAudioData(arrBuf.slice(0));
-  const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  if (OfflineCtx) {
-    const offCtx = new OfflineCtx(1, 1, 44100);
-    return await offCtx.decodeAudioData(arrBuf.slice(0));
-  }
-  initAudio();
-  return await ctx.decodeAudioData(arrBuf.slice(0));
-}
-
-async function autoExtractSwarasForClip(clipId, rerender = true) {
-  const clips = await getAllClipsFromDB();
-  const clip = clips.find(c => c.id === clipId);
-  if (!clip || !clip.blob) return;
-
-  const audioBuf = await decodeClipAudioBuffer(clip.blob);
-  const rawPcm = audioBuf.getChannelData(0);
-  const sr = audioBuf.sampleRate;
-  const filtered = prefilterVocalPCM(rawPcm, sr);
-
-  const raga = RAGAS[clip.ragaId] || RAGAS[document.getElementById('selRaga').value];
-  const guruSaChoice = document.getElementById('selGuruSa')?.value || '138.59';
-
-  const frameSize = Math.min(4096, Math.max(1536, Math.floor(sr * 0.055)));
-  const hopSize = Math.max(256, Math.floor(sr * 0.02)); // 20ms hop
-  const hopSec = hopSize / sr;
-
-  // 1. Measure raw RMS (for crisp consonant onset dips) and filtered RMS (for pitch gate)
-  const rawRms = [];
-  const filtRms = [];
-  for (let off = 0; off + frameSize <= rawPcm.length; off += hopSize) {
-    let sqRaw = 0, sqFilt = 0;
-    const win = Math.min(frameSize, Math.floor(sr * 0.025));
-    for (let i = 0; i < win; i++) {
-      sqRaw += rawPcm[off + i] * rawPcm[off + i];
-      sqFilt += filtered[off + i] * filtered[off + i];
-    }
-    rawRms.push(Math.sqrt(sqRaw / win));
-    filtRms.push(Math.sqrt(sqFilt / win));
-  }
-  const sortedRaw = [...rawRms].sort((a, b) => a - b);
-  const p15 = sortedRaw[Math.floor(sortedRaw.length * 0.15)] || 0;
-  const p85 = sortedRaw[Math.floor(sortedRaw.length * 0.85)] || 0.05;
-  const adaptiveRawGate = Math.max(0.012, Math.min(p85 * 0.24, p15 * 1.9 + 0.004));
-
-  // 2. Multi-harmonic MPM pitch estimation across frames
-  const frameHz = [];
-  const voicedHz = [];
-  let fIdx = 0;
-  for (let off = 0; off + frameSize <= filtered.length; off += hopSize) {
-    const rRaw = rawRms[fIdx];
-    const rFilt = filtRms[fIdx];
-    fIdx++;
-    if (rRaw < adaptiveRawGate) { frameHz.push(null); continue; }
-    const hz = estimatePitchNSDF(filtered.subarray(off, off + frameSize), sr, 75, 680, Math.max(0.003, rFilt * 0.35));
-    frameHz.push(hz);
-    if (hz !== null) voicedHz.push(hz);
-  }
-
-  // 3. Auto-calibrate tonic octave (Male C#3 = 138.6 Hz vs Female C#4 = 277.2 Hz)
-  let refSa = guruSaChoice === 'match' ? getSaHz() : (guruSaChoice === 'auto' ? 138.59 : parseFloat(guruSaChoice));
-  if (guruSaChoice === 'auto' && voicedHz.length > 4) {
-    const tail = voicedHz.slice(-Math.min(20, voicedHz.length));
-    refSa = medianArr(tail);
-  }
-  if (voicedHz.length > 0 && guruSaChoice !== 'match') {
-    refSa = calibrateSaOctaveToVoice(refSa, voicedHz);
-  }
-
-  // Fold any residual >Taar-Rė 3rd/4th vowel-formant harmonics & apply 5-frame median smoothing
-  const cleanCents = frameHz.map(hz => {
-    if (hz === null) return null;
-    return 1200 * Math.log2(foldResidualFormantHarmonic(hz, refSa) / refSa);
-  });
-  const smoothCents = cleanCents.map((c, idx) => {
-    if (c === null) return null;
-    const win = [];
-    for (let k = -2; k <= 2; k++) {
-      const v = cleanCents[idx + k];
-      if (v !== null && v !== undefined && Math.abs(v - c) < 450) win.push(v);
-    }
-    return win.length ? medianArr(win) : c;
-  });
-
-  // 4. Viterbi Dynamic-Programming Swara Sequence Decoder across [-750c (Pạ) .. +1450c (Rė)]
-  const candidatePool = Array.from(new Set([...raga.notes, ...CHROMATIC_12_KEYS]));
-  const ragaSet = new Set(raga.notes);
-  const states = [];
-  [-1, 0, 1].forEach(oct => {
-    candidatePool.forEach(sw => {
-      const c = swaraCents(sw) + oct * 1200;
-      if (c >= -750 && c <= 1450) {
-        states.push({ sw, oct, cents: c, inRaga: ragaSet.has(sw), key: `${sw}:${oct}` });
-      }
-    });
-  });
-
-  const S = states.length;
-  const decodedIdx = new Array(smoothCents.length).fill(null);
-  const decodeVoicedPhrase = (startF, endF) => {
-    const len = endF - startF + 1;
-    if (len <= 0 || S === 0) return;
-    const dp = Array.from({ length: len }, () => new Float64Array(S));
-    const back = Array.from({ length: len }, () => new Int32Array(S));
-    for (let t = 0; t < len; t++) {
-      const obsC = smoothCents[startF + t];
-      for (let s = 0; s < S; s++) {
-        const st = states[s];
-        const emitCost = Math.abs(obsC - st.cents) / 28 + (st.inRaga ? 0 : 1.35);
-        if (t === 0) {
-          dp[0][s] = emitCost;
-          back[0][s] = s;
-        } else {
-          let bestPrev = 0, bestVal = Infinity;
-          for (let p = 0; p < S; p++) {
-            const jumpCents = Math.abs(st.cents - states[p].cents);
-            const transCost = p === s ? 0 : 2.35 + jumpCents / 260;
-            const cand = dp[t - 1][p] + transCost;
-            if (cand < bestVal) { bestVal = cand; bestPrev = p; }
-          }
-          dp[t][s] = bestVal + emitCost;
-          back[t][s] = bestPrev;
-        }
-      }
-    }
-    let bestLast = 0;
-    for (let s = 1; s < S; s++) if (dp[len - 1][s] < dp[len - 1][bestLast]) bestLast = s;
-    let curS = bestLast;
-    for (let t = len - 1; t >= 0; t--) {
-      decodedIdx[startF + t] = curS;
-      curS = back[t][curS];
-    }
-  };
-
-  let phraseStart = -1;
-  for (let i = 0; i <= smoothCents.length; i++) {
-    const voiced = i < smoothCents.length && smoothCents[i] !== null;
-    if (voiced && phraseStart < 0) phraseStart = i;
-    else if (!voiced && phraseStart >= 0) {
-      decodeVoicedPhrase(phraseStart, i - 1);
-      phraseStart = -1;
-    }
-  }
-
-  // 5. Drop <120ms micro-ornament flicks FIRST, bridge identical swaras, then split ONLY sharp consonant dips
-  const initialRuns = [];
-  let run = null;
-  for (let i = 0; i < decodedIdx.length; i++) {
-    const sIdx = decodedIdx[i];
-    if (sIdx === null) { if (run) { initialRuns.push(run); run = null; } continue; }
-    const st = states[sIdx];
-    if (run && run.key === st.key) run.endFrame = i;
-    else {
-      if (run) initialRuns.push(run);
-      run = { sw: st.sw, oct: st.oct, key: st.key, startFrame: i, endFrame: i };
-    }
-  }
-  if (run) initialRuns.push(run);
-
-  const minFrames = Math.max(5, Math.round(0.12 / hopSec)); // >=120ms real sung note
-  const minSep = Math.max(9, Math.round(0.20 / hopSec));    // >=200ms per re-articulated syllable
-
-  const substantialRuns = initialRuns.filter(r => (r.endFrame - r.startFrame + 1) >= minFrames);
-  const bridgedRuns = [];
-  for (const r of substantialRuns) {
-    const prev = bridgedRuns[bridgedRuns.length - 1];
-    if (prev && prev.key === r.key && (r.startFrame - prev.endFrame) <= 7) {
-      prev.endFrame = r.endFrame;
-    } else {
-      bridgedRuns.push({ ...r });
-    }
-  }
-
-  const splitSegs = [];
-  for (const seg of bridgedRuns) {
-    if (seg.endFrame - seg.startFrame + 1 < minFrames) continue;
-    let subStart = seg.startFrame;
-    let f = seg.startFrame + minSep;
-    while (f <= seg.endFrame - minSep) {
-      const curR = rawRms[f] || 0;
-      if (curR <= (rawRms[f - 1] || 0) && curR <= (rawRms[f + 1] || 0)) {
-        let lPeak = 0, rPeak = 0;
-        for (let L = Math.max(subStart, f - 5); L < f; L++) if ((rawRms[L] || 0) > lPeak) lPeak = rawRms[L];
-        for (let R = f + 1; R <= Math.min(seg.endFrame, f + 5); R++) if ((rawRms[R] || 0) > rPeak) rPeak = rawRms[R];
-        const refP = Math.min(lPeak, rPeak);
-        if (refP > 0 && curR <= refP * 0.58 && (f - subStart) >= minFrames) {
-          splitSegs.push({ sw: seg.sw, oct: seg.oct, startFrame: subStart, endFrame: f - 1 });
-          subStart = f + 1;
-          f = subStart + minSep;
-          continue;
-        }
-      }
-      f++;
-    }
-    if (seg.endFrame - subStart + 1 >= minFrames) {
-      splitSegs.push({ sw: seg.sw, oct: seg.oct, startFrame: subStart, endFrame: seg.endFrame });
-    }
-  }
-
-  // 6. Estimate matra beat unit & format clean oral Sargam ("dha - ni - sa - re - re - re\nga - ma - re re - re - sa")
-  const rawDurs = splitSegs.map(s => (s.endFrame - s.startFrame + 1) * hopSec);
-  let beatSec = 0.36;
-  if (rawDurs.length >= 3) {
-    const sd = [...rawDurs].sort((a, b) => a - b);
-    const q25 = sd[Math.floor(sd.length * 0.25)];
-    const med = medianArr(sd);
-    const candB = q25 < med * 0.72 ? q25 : (med >= 0.52 ? med * 0.5 : med);
-    beatSec = Math.max(0.22, Math.min(0.65, candB));
-  }
-
-  const notes = [];
-  const lines = [];
-  let curLine = [];
-
-  splitSegs.forEach((s, idx) => {
-    const startSec = s.startFrame * hopSec;
-    const endSec = (s.endFrame + 1) * hopSec;
-    const nextStart = idx + 1 < splitSegs.length ? splitSegs[idx + 1].startFrame * hopSec : endSec;
-    const gap = nextStart - endSec;
-    const effSpan = (gap > 0 && gap < 0.14) ? (endSec - startSec + gap) : (endSec - startSec);
-    const beats = Math.max(1, Math.min(4, Math.round(effSpan / beatSec)));
-    const plain = PLAIN_SARGAM_TOKEN[s.sw] || SWARAS[s.sw].sargam.toLowerCase();
-    const baseDet = SWARAS[s.sw].sargam;
-    const pillTok = s.oct < 0 ? `${plain}̣` : s.oct > 0 ? `${plain}̇` : plain;
-
-    notes.push({ token: pillTok, plain, det: baseDet, beats, startSec, durationSec: endSec - startSec });
-    curLine.push(plain);
-    for (let b = 1; b < beats; b++) curLine.push('-');
-    if (gap >= 0.26 && idx < splitSegs.length - 1) {
-      lines.push(curLine.join(' ').replace(/(?:\s+-)+$/, ''));
-      curLine = [];
-    }
-  });
-  if (curLine.length) lines.push(curLine.join(' ').replace(/(?:\s+-)+$/, ''));
-
-  clip.guruSaHz = refSa;
-  clip.extractedNotes = notes;
-  clip.dspVersion = 5;
-  clip.sargam = lines.length ? lines.join('\n') : 'sa - re - ga';
-  await saveClipToDB(clip);
-  if (rerender) await renderAllClipShelves();
-}
-
-async function collapseClipRepeatedLines(clipId) {
-  const clips = await getAllClipsFromDB();
-  const clip = clips.find(c => c.id === clipId);
-  if (!clip || !clip.sargam) return;
-  const rawLines = clip.sargam.split('\n').map(l => l.trim()).filter(Boolean);
-  const seen = new Set();
-  const unique = [];
-  for (const line of rawLines) {
-    const norm = line.replace(/\s+/g, ' ');
-    if (!seen.has(norm)) {
-      seen.add(norm);
-      unique.push(line);
-    }
-  }
-  clip.sargam = unique.join('\n');
-  await saveClipToDB(clip);
-  await renderAllClipShelves();
-}
-
-async function upgradeLegacyBandishClipsV5() {
-  try {
-    const clips = await getAllClipsFromDB();
-    const stale = clips.filter(c => c.category === 'bandish' && c.blob && (!c.dspVersion || c.dspVersion < 5));
-    if (!stale.length) return;
-    for (const c of stale) {
-      await autoExtractSwarasForClip(c.id, false);
-    }
-    await renderAllClipShelves();
-  } catch (e) {
-    console.warn('Legacy Bandish clip DSP v5 upgrade skipped:', e);
-  }
-}
-
-// Optional Gemini Multimodal Audio Lyrics + Swara Assistant (User-supplied key in localStorage)
-let pendingAiClipId = null;
-function openAiTranscribeModal(clipId) {
-  pendingAiClipId = clipId;
-  const savedKey = localStorage.getItem('dmf_gemini_api_key') || '';
-  document.getElementById('inpGeminiKey').value = savedKey;
-  document.getElementById('aiStatusMsg').textContent = '';
-  document.getElementById('aiModal').classList.remove('hidden');
-}
-function closeAiModal() {
-  document.getElementById('aiModal').classList.add('hidden');
-}
-
-async function runGeminiAudioTranscription() {
-  const apiKey = document.getElementById('inpGeminiKey').value.trim();
-  const statusEl = document.getElementById('aiStatusMsg');
-  if (!apiKey) {
-    statusEl.textContent = 'Enter a Gemini API key (or use the instant offline DSP Swara Extractor).';
-    return;
-  }
-  localStorage.setItem('dmf_gemini_api_key', apiKey);
-  const clips = await getAllClipsFromDB();
-  const clip = clips.find(c => c.id === pendingAiClipId);
-  if (!clip) return;
-
-  statusEl.textContent = 'Analyzing Guruji recording for Dhrupad Sahitya & Swaras...';
-  try {
-    const buf = await clip.blob.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    const b64 = btoa(binary);
-    const ragaName = (RAGAS[clip.ragaId] || RAGAS.bhupali).title;
-
-    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: `This is a Hindustani Dhrupad vocal teaching clip in ${ragaName} (Gundecha Brothers tradition). Transcribe the sung Hindi/Braj/Sanskrit lyrics (Sahitya) in Devanagari + Roman transliteration, and align the Indian Sargam Swaras. Return strict JSON: {"lyrics": "...", "sargam": "..."}` },
-            { inlineData: { mimeType: clip.mimeType || 'audio/ogg', data: b64 } }
-          ]
-        }],
-        generationConfig: { responseMimeType: 'application/json' }
-      })
-    });
-    const data = await resp.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) throw new Error(data?.error?.message || 'No transcription returned');
-    const parsed = JSON.parse(text);
-    await updateClipField(clip.id, {
-      lyrics: parsed.lyrics || clip.lyrics,
-      sargam: parsed.sargam || clip.sargam
-    }, true);
-    closeAiModal();
-  } catch (err) {
-    statusEl.textContent = 'Error: ' + (err.message || 'Failed to transcribe audio');
-  }
 }
 
 async function renderAllClipShelves() {
@@ -1573,28 +1243,21 @@ async function renderAllClipShelves() {
         const ragaOpts = Object.keys(RAGAS)
           .map(rk => `<option value="${rk}" ${clip.ragaId === rk ? 'selected' : ''}>${RAGAS[rk].title}</option>`)
           .join('');
-        const pillsHtml = (clip.extractedNotes && clip.extractedNotes.length)
-          ? `<div class="sargam-ribbon">${clip.extractedNotes.map((n, idx) => `<span id="swpill-${clip.id}-${idx}" class="sargam-pill mono">${n.token}</span>`).join('')}</div>`
-          : '';
         bandishExtra = `
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <select class="select-input" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="updateClipField('${clip.id}', {ragaId: this.value}, false).then(() => autoExtractSwarasForClip('${clip.id}', true))">
+            <span style="font-size:11.5px;color:var(--text-muted);">Raga:</span>
+            <select class="select-input" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="updateClipField('${clip.id}', {ragaId: this.value}, true)">
               ${ragaOpts}
             </select>
-            <button class="btn btn-teal btn-sm" onclick="autoExtractSwarasForClip('${clip.id}', true)">✨ Auto-Extract Swaras (DSP v5)</button>
-            <button class="btn btn-sm" title="Collapse repeated lines when Guruji sings a line 2-3 times" onclick="collapseClipRepeatedLines('${clip.id}')">✂ Collapse Repeats</button>
-            <button class="btn btn-sm" onclick="openAiTranscribeModal('${clip.id}')">✨ AI Lyrics + Swaras</button>
-            <span class="mono" style="font-size:11px;color:var(--text-muted);">Calibrated Sa: ${(clip.guruSaHz || 138.6).toFixed(1)} Hz</span>
           </div>
-          ${pillsHtml}
           <div class="controls-2col" style="margin-bottom:0;">
             <div>
               <label class="field-label"><span>Bandish Lyrics (Sahitya)</span></label>
-              <textarea class="textarea-input" placeholder="Add or auto-generate Braj / Hindi / Sanskrit Bandish lyrics..." onchange="updateClipField('${clip.id}', {lyrics: this.value}, false)">${clip.lyrics || ''}</textarea>
+              <textarea class="textarea-input" placeholder="Write Braj / Hindi / Sanskrit Bandish lyrics..." onchange="updateClipField('${clip.id}', {lyrics: this.value}, false)">${clip.lyrics || ''}</textarea>
             </div>
             <div>
               <label class="field-label"><span>Swara Lipi (Sargam Notation)</span></label>
-              <textarea class="textarea-input mono" placeholder="Click Auto-Extract Swaras or edit Sargam..." onchange="updateClipField('${clip.id}', {sargam: this.value}, false)">${clip.sargam || ''}</textarea>
+              <textarea class="textarea-input mono" placeholder="Write Sargam notation (e.g. dha - ni - sa - re - re - re)..." onchange="updateClipField('${clip.id}', {sargam: this.value}, false)">${clip.sargam || ''}</textarea>
             </div>
           </div>
         `;
@@ -1700,12 +1363,17 @@ function onLayaChange() {
 }
 function updateGamakLabels() {
   const reg = document.getElementById('selGamakReg')?.value || 'mandra';
-  const paF = (reg === 'mandra' ? swaraHz('Pa', -1) : swaraHz('Pa', 0)).toFixed(1);
-  const saF = (reg === 'taar' ? swaraHz('Sa', 1) : swaraHz('Sa', 0)).toFixed(1);
+  const paNum = reg === 'mandra' ? swaraHz('Pa', -1) : swaraHz('Pa', 0);
+  const saNum = reg === 'taar' ? swaraHz('Sa', 1) : swaraHz('Sa', 0);
   const elPa = document.getElementById('lblGamakPaHz');
   const elSa = document.getElementById('lblGamakSaHz');
-  if (elPa) elPa.textContent = `${reg === 'mandra' ? 'Mandra Pạ' : 'Madhya Pa'} (${paF} Hz)`;
-  if (elSa) elSa.textContent = `${reg === 'taar' ? 'Taar Sȧ' : 'Madhya Sa'} (${saF} Hz)`;
+  if (elPa) elPa.textContent = `${reg === 'mandra' ? 'Mandra Pạ' : 'Madhya Pa'} (${paNum.toFixed(1)} Hz)`;
+  if (elSa) elSa.textContent = `${reg === 'taar' ? 'Taar Sȧ' : 'Madhya Sa'} (${saNum.toFixed(1)} Hz)`;
+  if (isGamakPulseOn && activeGamakOsc && ctx) {
+    const targetHz = gamakBeatToggle ? paNum : saNum;
+    activeGamakOsc.frequency.setTargetAtTime(targetHz, ctx.currentTime, 0.04);
+    if (activeGamakFilter) activeGamakFilter.frequency.setTargetAtTime(targetHz * 4.5, ctx.currentTime, 0.04);
+  }
 }
 
 // Live Mic & 22-Shruti Graph
@@ -1729,7 +1397,7 @@ async function toggleMic() {
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     });
     const src = ctx.createMediaStreamSource(micStream);
-    analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+    analyser = ctx.createAnalyser(); analyser.fftSize = 4096;
     micBuf = new Float32Array(analyser.fftSize);
     src.connect(analyser);
     const recMicGain = ctx.createGain(); recMicGain.gain.value = 0.95;
@@ -1820,7 +1488,7 @@ function drawShrutiCanvas() {
   if (!cvs) return;
   const g = cvs.getContext('2d'), W = cvs.width, H = cvs.height;
   g.clearRect(0, 0, W, H);
-  const minC = -550, maxC = 1350;
+  const minC = -1260, maxC = 1320;
   const yOf = c => H - 18 - ((c - minC) / (maxC - minC)) * (H - 36);
   const raga = RAGAS[document.getElementById('selRaga').value];
   g.font = '12px ui-monospace, monospace';
@@ -1947,8 +1615,9 @@ window.addEventListener('DOMContentLoaded', () => {
   renderMatraGrid();
   renderKharajLadder();
   updateGamakLabels();
+  onGamakBpmInput(document.getElementById('rngGamakBpm')?.value || '6.0');
   renderChhandList();
   renderChhandMatrix();
-  renderAllClipShelves().then(() => upgradeLegacyBandishClipsV5());
+  renderAllClipShelves();
   requestAnimationFrame(updatePitchFrame);
 });

@@ -27,7 +27,12 @@ import {
 } from './src/core/pakhawaj';
 import {
   CHHAND_11_LINES,
+  GAMAK_DEFAULT_BPM,
+  GAMAK_MAX_BPM,
+  GAMAK_MIN_BPM,
   KHARAJ_MANDRA_LADDER,
+  clampGamakBpm,
+  computeGamakHalfCycleMs,
 } from './src/core/practiceCurriculum';
 import {
   DEFAULT_ENGINE_STATE,
@@ -61,6 +66,7 @@ export default function App() {
   const [autoAdvanceChhand, setAutoAdvanceChhand] = useState<boolean>(true);
   const [gamakStage, setGamakStage] = useState<'pasa' | 'chhand'>('pasa');
   const [gamakSeconds, setGamakSeconds] = useState<number>(0);
+  const [gamakBpm, setGamakBpm] = useState<number>(GAMAK_DEFAULT_BPM);
 
   // Bandish notes / fragments state
   const [fragments, setFragments] = useState<BandishFragmentItem[]>([
@@ -425,6 +431,45 @@ export default function App() {
               Stage 1: Sustained diaphragm bounce on Mandra/Madhya Pa–Sa ({getSwaraFrequency('Pa', effectiveSaHz, -1, engineState.temperament).toFixed(1)} Hz ↔ {effectiveSaHz.toFixed(1)} Hz). Stage 2: Apply the same Gamak weight to the 11 Narayan/Hari Chhands.
             </Text>
 
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionLabel}>
+                Oscillation Speed ({GAMAK_MIN_BPM}–{GAMAK_MAX_BPM} BPM)
+              </Text>
+              <Text style={styles.monoValue}>
+                {gamakBpm.toFixed(1)} BPM ({(computeGamakHalfCycleMs(gamakBpm) / 1000).toFixed(1)}s / note)
+              </Text>
+            </View>
+            <View style={styles.wrapRow}>
+              {[0.2, 1, 4, 10, 20, 40].map((preset) => (
+                <Pressable
+                  key={preset}
+                  onPress={() => setGamakBpm(preset)}
+                  style={[styles.chip, Math.abs(gamakBpm - preset) < 0.05 && styles.chipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      Math.abs(gamakBpm - preset) < 0.05 && styles.chipTextActive,
+                    ]}
+                  >
+                    {preset} BPM
+                  </Text>
+                </Pressable>
+              ))}
+              <Pressable
+                onPress={() => setGamakBpm((b) => clampGamakBpm(b - (b <= 2 ? 0.2 : 1)))}
+                style={styles.chip}
+              >
+                <Text style={styles.chipText}>−</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setGamakBpm((b) => clampGamakBpm(b + (b < 2 ? 0.2 : 1)))}
+                style={styles.chip}
+              >
+                <Text style={styles.chipText}>+</Text>
+              </Pressable>
+            </View>
+
             <View style={styles.transportRow}>
               <Pressable
                 onPress={() => setGamakStage('pasa')}
@@ -547,14 +592,14 @@ export default function App() {
           </View>
         )}
 
-        {/* TAB 5: BANDISH FRAGMENTS (WHATSAPP CLIPS, LOOP & AUTO-SWARA LIPI) */}
+        {/* TAB 5: BANDISH FRAGMENTS (WHATSAPP CLIPS, LOOP & SWARA LIPI) */}
         {tab === 'bandish' && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
-              {activeRaga.name} — Bandish Fragments &amp; Auto-Swara Lipi
+              {activeRaga.name} — Bandish Fragments &amp; Swara Lipi
             </Text>
             <Text style={styles.mutedText}>
-              Import Guruji&apos;s WhatsApp voice fragments to play once or in continuous loop, and auto-extract Raga-locked Sargam notation &amp; lyrics.
+              Import Guruji&apos;s WhatsApp voice fragments to play once or in continuous loop, and keep Sahitya lyrics &amp; Sargam notation alongside each clip.
             </Text>
 
             {fragments.map((frag) => (
@@ -595,7 +640,7 @@ export default function App() {
                   style={styles.textInput}
                 />
 
-                <Text style={styles.mutedText}>Auto-Extracted Swaras (Sargam Lipi):</Text>
+                <Text style={styles.mutedText}>Swara Lipi (Sargam Notation):</Text>
                 <TextInput
                   value={frag.sargam}
                   onChangeText={(txt) =>

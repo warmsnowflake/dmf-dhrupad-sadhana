@@ -30,8 +30,8 @@ export function prefilterVocalPCM(pcm: Float32Array, sampleRate: number): Float3
   if (n === 0) return out;
 
   const dt = 1 / sampleRate;
-  // 1st-order High-pass at 72 Hz (removes mic handling thumps & plosive air)
-  const rcHp = 1 / (2 * Math.PI * 72);
+  // 1st-order High-pass at 48 Hz (removes mic handling thumps while preserving Lower Sạ down to 55–69 Hz)
+  const rcHp = 1 / (2 * Math.PI * 48);
   const alphaHp = rcHp / (rcHp + dt);
   let prevX = pcm[0];
   let prevY = 0;
@@ -43,7 +43,7 @@ export function prefilterVocalPCM(pcm: Float32Array, sampleRate: number): Float3
   }
 
   // 2-pass cascaded low-pass at 560 Hz (-12 dB/oct roll-off: tames 500–900 Hz F1/F2 vowel formants
-  // while preserving both Male C#3 (100–200 Hz) and Female C#4 (220–390 Hz) fundamentals at full strength)
+  // while preserving Mandra Lower Sạ (55–140 Hz) through Taar Sȧ fundamentals at full strength)
   const rcLp = 1 / (2 * Math.PI * 560);
   const alphaLp = dt / (rcLp + dt);
   for (let pass = 0; pass < 2; pass++) {
@@ -61,7 +61,7 @@ export function estimateVocalPitchNSDF(
   sampleRate: number,
   options: PitchDetectorOptions = {}
 ): PitchDetectionResult | null {
-  const minHz = options.minHz ?? 75;
+  const minHz = options.minHz ?? 50;
   const maxHz = options.maxHz ?? 680;
   const rmsGate = options.rmsGate ?? 0.008;
   const clarityThreshold = options.clarityThreshold ?? 0.45;
