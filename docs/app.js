@@ -814,25 +814,38 @@ async function handleTeacherFileUpload(category, inputEl) {
 }
 
 // Synthesize a clean WAV Blob so students can test Guruji reference clips & Auto-Swara DSP immediately
-function buildWavBlobFromMelody(notesSeq, baseSaHz, noteDurSec = 0.42) {
+function buildWavBlobFromMelody(notesSeq, baseSaHz, beatDurSec = 0.36) {
   const sr = 24000;
-  const gapSec = 0.06;
-  const totalSamples = Math.floor(notesSeq.length * (noteDurSec + gapSec) * sr);
-  const pcm = new Float32Array(totalSamples);
-  notesSeq.forEach(([sw, oct], idx) => {
+  let totalSec = 0.12;
+  notesSeq.forEach((item) => {
+    const beats = item[2] ?? 1;
+    const pause = item[3] ?? 0.04;
+    totalSec += beats * beatDurSec + pause;
+  });
+  totalSec += 0.12;
+
+  const pcm = new Float32Array(Math.ceil(totalSec * sr));
+  let cursorSec = 0.12;
+  let p1 = 0, p2 = 0, p3 = 0;
+
+  notesSeq.forEach((item) => {
+    const sw = item[0], oct = item[1], beats = item[2] ?? 1, pause = item[3] ?? 0.04;
+    const durSec = beats * beatDurSec;
     const f0 = swaraHz(sw, oct, baseSaHz);
-    const start = Math.floor(idx * (noteDurSec + gapSec) * sr);
-    const len = Math.floor(noteDurSec * sr);
-    for (let i = 0; i < len; i++) {
+    const start = Math.floor(cursorSec * sr);
+    const len = Math.floor(durSec * sr);
+    for (let i = 0; i < len && start + i < pcm.length; i++) {
       const t = i / sr;
-      const env = Math.min(1, i / (0.025 * sr)) * Math.min(1, (len - i) / (0.04 * sr));
-      const vib = 1 + 0.0025 * Math.sin(2 * Math.PI * 5.2 * t);
-      pcm[start + i] = env * (
-        0.48 * Math.sin(2 * Math.PI * f0 * vib * t) +
-        0.24 * Math.sin(2 * Math.PI * f0 * 2 * vib * t) +
-        0.11 * Math.sin(2 * Math.PI * f0 * 3 * vib * t)
-      );
+      const att = 0.35 + 0.65 * Math.min(1, t / 0.032);
+      const rel = 0.35 + 0.65 * Math.min(1, (durSec - t) / 0.035);
+      const env = Math.min(att, rel);
+      const instF = f0 * (1 + 0.0025 * Math.sin(2 * Math.PI * 5.2 * t));
+      p1 += (2 * Math.PI * instF) / sr;
+      p2 += (2 * Math.PI * instF * 2) / sr;
+      p3 += (2 * Math.PI * instF * 3) / sr;
+      pcm[start + i] = env * (0.46 * Math.sin(p1) + 0.24 * Math.sin(p2) + 0.12 * Math.sin(p3));
     }
+    cursorSec += durSec + pause;
   });
 
   const wavBuf = new ArrayBuffer(44 + pcm.length * 2);
@@ -857,6 +870,49 @@ function buildWavBlobFromMelody(notesSeq, baseSaHz, noteDurSec = 0.42) {
   return new Blob([wavBuf], { type: 'audio/wav' });
 }
 
+async function addBhajoReExampleClip() {
+  const cSharpSa = 138.59;
+  // Ground-truth example Bandish:
+  // Lyrics: "Bha-jo-o re-e-e\nra-aa-m na-aa-m."
+  // Sargam (C#): "dha - ni - sa - re - re - re\nga - ma - re re- re -sa"
+  const score = [
+    ['D2', -1, 2, 0.01],
+    ['N1', -1, 2, 0.01],
+    ['Sa',  0, 2, 0.01],
+    ['R2',  0, 2, 0.01],
+    ['R2',  0, 2, 0.01],
+    ['R2',  0, 2, 0.42],
+    ['G1',  0, 2, 0.01],
+    ['M1',  0, 2, 0.01],
+    ['R2',  0, 1, 0.01],
+    ['R2',  0, 2, 0.01],
+    ['R2',  0, 2, 0.01],
+    ['Sa',  0, 2, 0.04]
+  ];
+  const blob = buildWavBlobFromMelody(score, cSharpSa, 0.34);
+  const clip = {
+    id: 'clip-bhajo-' + Date.now(),
+    category: 'bandish',
+    ragaId: document.getElementById('selRaga').value,
+    section: 'Sthayi',
+    title: 'Bhajo Re Ram Naam (C# Example Bandish)',
+    blob,
+    mimeType: 'audio/wav',
+    loopMode: 'loop',
+    speed: 1.0,
+    guruSaHz: cSharpSa,
+    lyrics: 'Bha-jo-o re-e-e\nra-aa-m na-aa-m.',
+    sargam: '',
+    extractedNotes: [],
+    createdAt: Date.now()
+  };
+  const saSel = document.getElementById('selGuruSa');
+  if (saSel) saSel.value = '138.59';
+  await saveClipToDB(clip);
+  await autoExtractSwarasForClip(clip.id, false);
+  await renderAllClipShelves();
+}
+
 async function addSampleGuruClip(category) {
   const ragaId = document.getElementById('selRaga').value;
   const raga = RAGAS[ragaId];
@@ -865,24 +921,24 @@ async function addSampleGuruClip(category) {
 
   if (category === 'kharaj') {
     title = 'Sample Guruji Kharaj Descent (Sa → Pạ → Sa)';
-    seq = [['Sa',0],['N1',-1],['D2',-1],['Pa',-1],['D2',-1],['N1',-1],['Sa',0]];
+    seq = [['Sa',0,2],['N1',-1,2],['D2',-1,2],['Pa',-1,3],['D2',-1,2],['N1',-1,2],['Sa',0,3]];
     lyrics = 'आ — — (Mandra Shadja to Pancham)';
   } else if (category === 'gamak') {
     title = 'Sample Guruji Pạ–Sa Gamak Phrase';
-    seq = [['Pa',-1],['Sa',0],['Pa',-1],['Sa',0],['Pa',-1],['Sa',0],['Pa',-1],['Sa',0]];
+    seq = [['Pa',-1,1],['Sa',0,1],['Pa',-1,1],['Sa',0,1],['Pa',-1,1],['Sa',0,1],['Pa',-1,1],['Sa',0,1]];
     lyrics = 'ना रा य ण (Pạ–Sa Gamak Weight)';
   } else if (category === 'chhand') {
     const ch = CHHANDS_11[activeChhandIdx];
     title = `Sample Chhand #${ch.num}: ${ch.text}`;
-    seq = ch.syllables16.map(s => [s.isHead ? 'Pa' : 'Sa', s.isHead ? -1 : 0]);
+    seq = ch.syllables16.map(s => [s.isHead ? 'Pa' : 'Sa', s.isHead ? -1 : 0, 1]);
     lyrics = ch.text;
   } else {
     title = `${raga.title} — Sthayi Bandish Fragment (Demo)`;
-    seq = raga.sampleMelody;
+    seq = raga.sampleMelody.map(([sw, oct]) => [sw, oct, 2]);
     lyrics = raga.sampleLyrics;
   }
 
-  const blob = buildWavBlobFromMelody(seq, sa, category === 'chhand' ? 0.28 : 0.42);
+  const blob = buildWavBlobFromMelody(seq, sa, category === 'chhand' ? 0.28 : 0.34);
   const clip = {
     id: 'clip-' + Date.now(),
     category,
@@ -999,16 +1055,59 @@ async function updateClipField(clipId, patch, rerender = true) {
   if (rerender) await renderAllClipShelves();
 }
 
-// --- CREATIVE BANDISH AUTO-SWARA DSP EXTRACTOR (OFFLINE NSDF + AUTO-SA CALIBRATION) ---
-function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 850) {
+// --- CREATIVE BANDISH AUTO-SWARA DSP EXTRACTOR (MPM + VOCAL PREFILTER + SYLLABIC ONSET SPLIT) ---
+const CHROMATIC_12_KEYS = ['Sa', 'r2', 'R2', 'g2', 'G1', 'M1', 'M2', 'Pa', 'd2', 'D2', 'n1', 'N1'];
+const PLAIN_SARGAM_TOKEN = {
+  Sa: 'sa', r1: 're', r2: 're', R1: 're', R2: 're',
+  g1: 'ga', g2: 'ga', G1: 'ga', G2: 'ga',
+  M1: 'ma', M2: 'ma',
+  Pa: 'pa',
+  d1: 'dha', d2: 'dha', D2: 'dha',
+  n1: 'ni', N1: 'ni'
+};
+
+function prefilterVocalPCM(pcm, sr) {
+  const n = pcm.length;
+  const out = new Float32Array(n);
+  if (!n) return out;
+  const dt = 1 / sr;
+  const rcHp = 1 / (2 * Math.PI * 70);
+  const alphaHp = rcHp / (rcHp + dt);
+  let prevX = pcm[0], prevY = 0;
+  for (let i = 0; i < n; i++) {
+    const y = alphaHp * (prevY + pcm[i] - prevX);
+    prevX = pcm[i];
+    prevY = y;
+    out[i] = y;
+  }
+  const rcLp = 1 / (2 * Math.PI * 1150);
+  const alphaLp = dt / (rcLp + dt);
+  for (let pass = 0; pass < 2; pass++) {
+    let lp = out[0];
+    for (let i = 1; i < n; i++) {
+      lp = lp + alphaLp * (out[i] - lp);
+      out[i] = lp;
+    }
+  }
+  return out;
+}
+
+function medianArr(arr) {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : 0.5 * (s[m - 1] + s[m]);
+}
+
+function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 880, rmsGate = 0.011) {
   let sumSq = 0;
   for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
-  if (Math.sqrt(sumSq / buf.length) < 0.013) return null;
+  if (Math.sqrt(sumSq / buf.length) < rmsGate) return null;
 
   const minLag = Math.max(2, Math.floor(sr / maxHz));
-  const maxLag = Math.min(Math.floor(buf.length / 2), Math.ceil(sr / minHz));
-  const win = Math.min(960, buf.length - maxLag - 1);
-  if (win <= 32) return null;
+  const maxLag = Math.min(Math.floor(buf.length * 0.55), Math.ceil(sr / minHz));
+  const win = Math.min(1024, buf.length - maxLag - 1);
+  if (win <= 32 || maxLag <= minLag + 2) return null;
 
   const nsdf = new Float32Array(maxLag + 2);
   for (let lag = minLag; lag <= maxLag + 1; lag++) {
@@ -1021,15 +1120,42 @@ function estimatePitchNSDF(buf, sr, minHz = 75, maxHz = 850) {
     nsdf[lag] = den > 0 ? (2 * num) / den : 0;
   }
 
-  let bestLag = -1, bestVal = 0;
-  for (let lag = minLag + 1; lag <= maxLag; lag++) {
-    if (nsdf[lag] >= 0.76 && nsdf[lag] > nsdf[lag - 1] && nsdf[lag] >= nsdf[lag + 1]) {
-      bestVal = nsdf[lag];
-      bestLag = lag;
-      break;
+  // True McLeod Pitch Method (MPM): record maximum peak in each positive lobe separated by <=0 crossings
+  const keyMaxima = [];
+  let inPos = false, lobeLag = -1, lobeVal = 0;
+  let startLag = minLag;
+  while (startLag < maxLag && nsdf[startLag] > 0 && nsdf[startLag + 1] <= nsdf[startLag]) startLag++;
+
+  for (let lag = startLag; lag <= maxLag; lag++) {
+    const v = nsdf[lag];
+    if (v > 0) {
+      if (!inPos) { inPos = true; lobeLag = lag; lobeVal = v; }
+      else if (v > lobeVal) { lobeVal = v; lobeLag = lag; }
+    } else if (inPos) {
+      if (lobeLag > minLag && lobeLag < maxLag) keyMaxima.push({ lag: lobeLag, val: lobeVal });
+      inPos = false;
     }
   }
-  if (bestLag < 0) return null;
+  if (inPos && lobeLag > minLag && lobeLag < maxLag && nsdf[lobeLag] >= nsdf[lobeLag + 1]) {
+    keyMaxima.push({ lag: lobeLag, val: lobeVal });
+  }
+  if (!keyMaxima.length) return null;
+
+  let globalMax = 0;
+  for (const m of keyMaxima) if (m.val > globalMax) globalMax = m.val;
+  if (globalMax < 0.46) return null;
+
+  const cutoff = Math.max(0.46, 0.86 * globalMax);
+  let chosen = keyMaxima.find(m => m.val >= cutoff) || keyMaxima[0];
+
+  // Subharmonic check for phone mics where 2nd harmonic exceeds f0 (f0 cancels at T/2 and reinforces at T)
+  const doubleLag = chosen.lag * 2;
+  if (doubleLag <= maxLag) {
+    const sub = keyMaxima.find(m => Math.abs(m.lag - doubleLag) <= Math.max(2, Math.round(doubleLag * 0.035)));
+    if (sub && sub.val > chosen.val + 0.02) chosen = sub;
+  }
+
+  const bestLag = chosen.lag;
   const y1 = nsdf[bestLag - 1], y2 = nsdf[bestLag], y3 = nsdf[bestLag + 1];
   const denom = y1 - 2 * y2 + y3;
   const delta = Math.abs(denom) > 1e-9 ? (0.5 * (y1 - y3)) / denom : 0;
@@ -1044,89 +1170,171 @@ async function autoExtractSwarasForClip(clipId, rerender = true) {
 
   const arrBuf = await clip.blob.arrayBuffer();
   const audioBuf = await ctx.decodeAudioData(arrBuf.slice(0));
-  const pcm = audioBuf.getChannelData(0);
+  const rawPcm = audioBuf.getChannelData(0);
   const sr = audioBuf.sampleRate;
+  const filtered = prefilterVocalPCM(rawPcm, sr);
 
   const raga = RAGAS[clip.ragaId] || RAGAS[document.getElementById('selRaga').value];
   const guruSaChoice = document.getElementById('selGuruSa')?.value || '138.59';
-  let refSa = guruSaChoice === 'match' ? getSaHz() : parseFloat(guruSaChoice);
 
-  const frameSize = Math.min(2048, Math.max(1024, Math.floor(sr * 0.045)));
-  const hopSize = Math.max(512, Math.floor(sr * 0.03));
+  const frameSize = Math.min(2048, Math.max(1024, Math.floor(sr * 0.042)));
+  const hopSize = Math.max(256, Math.floor(sr * 0.02)); // 20ms hop for crisp consonant dips
   const hopSec = hopSize / sr;
 
-  // Collect voiced pitch frames
-  const pitchFrames = [];
-  for (let off = 0; off + frameSize <= pcm.length; off += hopSize) {
-    const hz = estimatePitchNSDF(pcm.subarray(off, off + frameSize), sr);
-    pitchFrames.push({ timeSec: off / sr, hz });
+  // 1. Frame RMS profile & adaptive background-Tanpura noise floor gate
+  const frameRms = [];
+  for (let off = 0; off + frameSize <= filtered.length; off += hopSize) {
+    let sq = 0;
+    const win = Math.min(frameSize, Math.floor(sr * 0.025));
+    for (let i = 0; i < win; i++) sq += filtered[off + i] * filtered[off + i];
+    frameRms.push(Math.sqrt(sq / win));
+  }
+  const sortedRms = [...frameRms].sort((a, b) => a - b);
+  const p15 = sortedRms[Math.floor(sortedRms.length * 0.15)] || 0;
+  const p85 = sortedRms[Math.floor(sortedRms.length * 0.85)] || 0.05;
+  const adaptiveGate = Math.max(0.011, Math.min(p85 * 0.25, p15 * 1.85 + 0.004));
+
+  // 2. MPM Pitch Estimation across frames
+  const rawHz = [];
+  const voicedHz = [];
+  let fIdx = 0;
+  for (let off = 0; off + frameSize <= filtered.length; off += hopSize) {
+    const rNow = frameRms[fIdx++];
+    if (rNow < adaptiveGate) { rawHz.push(null); continue; }
+    const hz = estimatePitchNSDF(filtered.subarray(off, off + frameSize), sr, 75, 850, adaptiveGate * 0.85);
+    rawHz.push(hz);
+    if (hz !== null) voicedHz.push(hz);
   }
 
-  // Optional Auto-Detect Guru's Sa from lowest/final resting tonic nyasa note if 'auto' selected
-  if (guruSaChoice === 'auto') {
-    const validHz = pitchFrames.filter(f => f.hz !== null).map(f => f.hz);
-    if (validHz.length > 4) {
-      // Dhrupad fragments frequently settle on Sa at phrase endings
-      const tailSlice = validHz.slice(-Math.min(18, validHz.length));
-      tailSlice.sort((a, b) => a - b);
-      let cand = tailSlice[Math.floor(tailSlice.length / 2)];
-      while (cand > 245) cand *= 0.5;
-      while (cand < 95) cand *= 2.0;
-      refSa = cand;
-    } else {
-      refSa = 138.59;
-    }
+  // 3. Auto-calibrate tonic octave (e.g. Male C#3 = 138.6 Hz vs Female C#4 = 277.2 Hz)
+  let refSa = guruSaChoice === 'match' ? getSaHz() : (guruSaChoice === 'auto' ? 138.59 : parseFloat(guruSaChoice));
+  if (guruSaChoice === 'auto' && voicedHz.length > 4) {
+    const tail = voicedHz.slice(-Math.min(20, voicedHz.length));
+    refSa = medianArr(tail);
   }
-
-  // Quantize each voiced frame against the active Raga's 22-Shruti scale
-  const notes = [];
-  let cur = null;
-  const flush = () => {
-    if (!cur) return;
-    const dur = cur.frames * hopSec;
-    if (dur >= 0.105) {
-      const prev = notes[notes.length - 1];
-      if (prev && prev.token === cur.token && (cur.startSec - (prev.startSec + prev.durationSec)) <= hopSec * 2.2) {
-        prev.durationSec = (cur.startSec + dur) - prev.startSec;
-      } else {
-        notes.push({ token: cur.token, startSec: cur.startSec, durationSec: dur });
+  if (voicedHz.length > 0 && guruSaChoice !== 'match') {
+    const medHz = medianArr(voicedHz);
+    const idealSa = medHz / 1.12;
+    let bestSa = refSa, bestDist = Infinity;
+    [0.5, 1, 2, 4].forEach(mult => {
+      const cand = refSa * mult;
+      if (cand >= 75 && cand <= 440) {
+        const d = Math.abs(Math.log2(cand / idealSa));
+        if (d < bestDist) { bestDist = d; bestSa = cand; }
       }
-    }
-    cur = null;
-  };
+    });
+    refSa = bestSa;
+  }
 
-  for (const pf of pitchFrames) {
-    if (!pf.hz) { flush(); continue; }
-    const relC = 1200 * Math.log2(pf.hz / refSa);
-    let bestKey = 'Sa', bestOct = 0, minErr = 9999;
+  // 4. 5-frame median pitch smoothing + 12-Swara recognition (never dropping ni or ma when Bhupali is active!)
+  const candidatePool = Array.from(new Set([...raga.notes, ...CHROMATIC_12_KEYS]));
+  const ragaSet = new Set(raga.notes);
+  const rawCents = rawHz.map(hz => hz !== null ? 1200 * Math.log2(hz / refSa) : null);
+  const smoothCents = rawCents.map((c, idx) => {
+    if (c === null) return null;
+    const win = [];
+    for (let k = -2; k <= 2; k++) {
+      const v = rawCents[idx + k];
+      if (v !== null && v !== undefined && Math.abs(v - c) < 550) win.push(v);
+    }
+    return win.length ? medianArr(win) : c;
+  });
+
+  const qFrames = smoothCents.map((cents, idx) => {
+    if (cents === null || rawHz[idx] === null) return null;
+    let bestSw = 'Sa', bestOct = 0, bestScore = Infinity;
     [-1, 0, 1].forEach(oct => {
-      raga.notes.forEach(k => {
-        const diff = Math.abs(relC - (swaraCents(k) + oct * 1200));
-        if (diff < minErr) { minErr = diff; bestKey = k; bestOct = oct; }
+      candidatePool.forEach(sw => {
+        const dist = Math.abs(cents - (swaraCents(sw) + oct * 1200));
+        const score = dist - (ragaSet.has(sw) ? 8 : 0);
+        if (score < bestScore) { bestScore = score; bestSw = sw; bestOct = oct; }
       });
     });
-    const baseTok = SWARAS[bestKey].sargam;
-    const tok = bestOct < 0 ? `${baseTok}̣` : bestOct > 0 ? `${baseTok}̇` : baseTok;
-    if (cur && cur.token === tok) {
-      cur.frames++;
-    } else {
-      flush();
-      cur = { token: tok, startSec: pf.timeSec, frames: 1 };
+    return { sw: bestSw, oct: bestOct, key: `${bestSw}:${bestOct}` };
+  });
+
+  // 5. Group runs & split re-articulated same-pitch syllables ("re - re - re") at >=24% RMS valleys
+  const initialRuns = [];
+  let run = null;
+  for (let i = 0; i < qFrames.length; i++) {
+    const q = qFrames[i];
+    if (!q) { if (run) { initialRuns.push(run); run = null; } continue; }
+    if (run && run.key === q.key) run.endFrame = i;
+    else {
+      if (run) initialRuns.push(run);
+      run = { sw: q.sw, oct: q.oct, key: q.key, startFrame: i, endFrame: i };
     }
   }
-  flush();
+  if (run) initialRuns.push(run);
 
-  const formatted = [];
-  notes.forEach((n, idx) => {
-    formatted.push(n.token);
-    const holds = Math.min(3, Math.floor(n.durationSec / 0.44));
-    for (let h = 0; h < holds; h++) formatted.push('—');
-    if ((idx + 1) % 4 === 0 && idx < notes.length - 1) formatted.push('|');
+  const minFrames = Math.max(4, Math.round(0.095 / hopSec));
+  const minSep = Math.max(6, Math.round(0.14 / hopSec));
+  const splitSegs = [];
+
+  for (const seg of initialRuns) {
+    if (seg.endFrame - seg.startFrame + 1 < minFrames) continue;
+    let subStart = seg.startFrame;
+    let f = seg.startFrame + minSep;
+    while (f <= seg.endFrame - minSep) {
+      const curR = frameRms[f] || 0;
+      if (curR <= (frameRms[f - 1] || 0) && curR <= (frameRms[f + 1] || 0)) {
+        let lPeak = 0, rPeak = 0;
+        for (let L = Math.max(subStart, f - 14); L < f; L++) if ((frameRms[L] || 0) > lPeak) lPeak = frameRms[L];
+        for (let R = f + 1; R <= Math.min(seg.endFrame, f + 14); R++) if ((frameRms[R] || 0) > rPeak) rPeak = frameRms[R];
+        const refP = Math.min(lPeak, rPeak);
+        if (refP > 0 && curR <= refP * 0.76 && (f - subStart) >= minFrames) {
+          splitSegs.push({ sw: seg.sw, oct: seg.oct, startFrame: subStart, endFrame: f - 1 });
+          subStart = f + 1;
+          f = subStart + minSep;
+          continue;
+        }
+      }
+      f++;
+    }
+    if (seg.endFrame - subStart + 1 >= minFrames) {
+      splitSegs.push({ sw: seg.sw, oct: seg.oct, startFrame: subStart, endFrame: seg.endFrame });
+    }
+  }
+
+  // 6. Estimate matra beat unit & format oral Sargam ("dha - ni - sa - re - re - re\nga - ma - re re - re - sa")
+  const rawDurs = splitSegs.map(s => (s.endFrame - s.startFrame + 1) * hopSec);
+  let beatSec = 0.36;
+  if (rawDurs.length >= 3) {
+    const sd = [...rawDurs].sort((a, b) => a - b);
+    const q25 = sd[Math.floor(sd.length * 0.25)];
+    const med = medianArr(sd);
+    const candB = q25 < med * 0.72 ? q25 : (med >= 0.52 ? med * 0.5 : med);
+    beatSec = Math.max(0.2, Math.min(0.62, candB));
+  }
+
+  const notes = [];
+  const lines = [];
+  let curLine = [];
+
+  splitSegs.forEach((s, idx) => {
+    const startSec = s.startFrame * hopSec;
+    const endSec = (s.endFrame + 1) * hopSec;
+    const nextStart = idx + 1 < splitSegs.length ? splitSegs[idx + 1].startFrame * hopSec : endSec;
+    const gap = nextStart - endSec;
+    const effSpan = (gap > 0 && gap < 0.14) ? (endSec - startSec + gap) : (endSec - startSec);
+    const beats = Math.max(1, Math.min(4, Math.round(effSpan / beatSec)));
+    const plain = PLAIN_SARGAM_TOKEN[s.sw] || SWARAS[s.sw].sargam.toLowerCase();
+    const baseDet = SWARAS[s.sw].sargam;
+    const pillTok = s.oct < 0 ? `${plain}̣` : s.oct > 0 ? `${plain}̇` : plain;
+
+    notes.push({ token: pillTok, plain, det: baseDet, beats, startSec, durationSec: endSec - startSec });
+    curLine.push(plain);
+    for (let b = 1; b < beats; b++) curLine.push('-');
+    if (gap >= 0.26 && idx < splitSegs.length - 1) {
+      lines.push(curLine.join(' '));
+      curLine = [];
+    }
   });
+  if (curLine.length) lines.push(curLine.join(' '));
 
   clip.guruSaHz = refSa;
   clip.extractedNotes = notes;
-  clip.sargam = formatted.length ? formatted.join(' ') : 'Sa — Re Ga — Pa';
+  clip.sargam = lines.length ? lines.join('\n') : 'sa - re - ga -';
   await saveClipToDB(clip);
   if (rerender) await renderAllClipShelves();
 }

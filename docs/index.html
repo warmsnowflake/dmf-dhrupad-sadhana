@@ -237,7 +237,8 @@
               + Add WhatsApp Bandish Audio
               <input type="file" accept="audio/*,.opus,.ogg,.m4a,.mp3,.wav,.aac" multiple class="hidden" onchange="handleTeacherFileUpload('bandish', this)" />
             </label>
-            <button class="btn" onclick="addSampleGuruClip('bandish')">+ Load Demo Raga Fragment</button>
+            <button class="btn btn-teal" onclick="addBhajoReExampleClip()">+ &ldquo;Bhajo Re Ram Naam&rdquo; (C#)</button>
+            <button class="btn" onclick="addSampleGuruClip('bandish')">+ Demo Raga Clip</button>
           </div>
         </div>
 
@@ -252,12 +253,20 @@
             </select>
           </div>
           <div>
-            <label for="selGuruSa" class="field-label"><span>Guruji&apos;s Sa in Recording (for Auto-Swara)</span></label>
+            <label for="selGuruSa" class="field-label"><span>Recording Sa (Auto Male/Female Octave)</span></label>
             <select id="selGuruSa" class="select-input">
-              <option value="138.59" selected>C#3 (Kali 1 • Male Guru Standard)</option>
-              <option value="146.83">D3 (Safed 2 • Male Guru)</option>
-              <option value="130.81">C3 (Safed 1 • Male Guru)</option>
-              <option value="155.56">D#3 (Kali 2 • Male Guru)</option>
+              <option value="138.59" selected>C# / Kali 1 (Auto C#3 / C#4)</option>
+              <option value="130.81">C / Safed 1 (Auto C3 / C4)</option>
+              <option value="146.83">D / Safed 2 (Auto D3 / D4)</option>
+              <option value="155.56">D# / Kali 2 (Auto D#3 / D#4)</option>
+              <option value="164.81">E / Safed 3 (Auto E3 / E4)</option>
+              <option value="174.61">F / Safed 4 (Auto F3 / F4)</option>
+              <option value="185.00">F# / Kali 3 (Auto F#3 / F#4)</option>
+              <option value="196.00">G / Safed 5 (Auto G2 / G3)</option>
+              <option value="207.65">G# / Kali 4 (Auto G#2 / G#3)</option>
+              <option value="220.00">A / Safed 6 (Auto A2 / A3)</option>
+              <option value="233.08">A# / Kali 5 (Auto A#2 / A#3)</option>
+              <option value="246.94">B / Safed 7 (Auto B2 / B3)</option>
               <option value="match">Match My Current Practice Sa</option>
               <option value="auto">Auto-Detect Tonic from Audio</option>
             </select>
