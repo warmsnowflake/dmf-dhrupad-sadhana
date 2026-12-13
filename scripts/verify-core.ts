@@ -97,36 +97,56 @@ function synthesizeBhajoReCharukeshiPCM(actualVoiceSaHz: number, sr = 48000): Fl
   let phase1 = 0;
   let phase2 = 0;
   let phase3 = 0;
+  let phase4 = 0;
 
-  for (const n of score) {
+  score.forEach((n, noteIdx) => {
     const durSec = n.beats * beatSec;
     const startIdx = Math.floor(cursorSec * sr);
     const len = Math.floor(durSec * sr);
-    const f0 = getSwaraFrequency(n.sw, actualVoiceSaHz, n.oct, 'JI');
+    const baseF0 = getSwaraFrequency(n.sw, actualVoiceSaHz, n.oct, 'JI');
 
-    // Phone-mic bass rolloff on Mandra Komal dha (109.5 Hz) & Komal ni (123.2 Hz): 2nd harmonic 2.2x louder than f0!
-    const h1Amp = f0 < 155 ? 0.16 : 0.34;
-    const h2Amp = f0 < 155 ? 0.36 : 0.26;
-    const h3Amp = 0.18;
+    // EXTREME REAL-WORLD PHONE/OPUS FORMANT TORTURE:
+    // Make 3rd harmonic (3*f0 = 370..550 Hz open "aa"/"o" F1 formant!) 7.5x louder than fundamental
+    // and 4th harmonic 4.0x louder than fundamental on Male voice!
+    const isMaleLow = baseF0 < 210;
+    const h1Amp = isMaleLow ? 0.08 : 0.25;
+    const h2Amp = isMaleLow ? 0.24 : 0.28;
+    const h3Amp = isMaleLow ? 0.60 : 0.32; // 7.5x h1Amp! (Previously caused Mȧ, Pȧ, ḏhȧ, ni̇ jumps!)
+    const h4Amp = isMaleLow ? 0.32 : 0.14; // 4.0x h1Amp!
 
     for (let i = 0; i < len && startIdx + i < pcm.length; i++) {
       const tLocal = i / sr;
-      const attack = 0.42 + 0.58 * Math.min(1, tLocal / 0.035);
-      const release = 0.42 + 0.58 * Math.min(1, (durSec - tLocal) / 0.035);
-      const env = Math.min(attack, release);
-      const vibrato = 1 + 0.003 * Math.sin(2 * Math.PI * 5.3 * tLocal);
-      const instF = f0 * vibrato;
+      // Inject a 70ms ornamental kan-swara pitch flick up +200c on the very first note ("ḏhạ -> nị -> ḏhạ")
+      let ornamentMult = 1.0;
+      if (noteIdx === 0 && tLocal > 0.12 && tLocal < 0.185) {
+        ornamentMult = 1.122; // brief 65ms touch of nị inside sustained dhạ
+      }
+
+      // True tongue-tap consonant occlusion at note boundaries (drops down to 0.38, never zero)
+      const attack = 0.38 + 0.62 * Math.min(1, tLocal / 0.032);
+      const release = 0.38 + 0.62 * Math.min(1, (durSec - tLocal) / 0.032);
+      // Plus continuous +/-16% AM vowel vibrato (previously split held Ga & Sa into "Ga Ga Ga" / "Sa Sa"!)
+      const amVibrato = 1 + 0.16 * Math.sin(2 * Math.PI * 4.8 * tLocal);
+      const env = Math.min(attack, release) * amVibrato;
+
+      const fmVibrato = 1 + 0.006 * Math.sin(2 * Math.PI * 5.2 * tLocal);
+      const instF = baseF0 * ornamentMult * fmVibrato;
 
       phase1 += (2 * Math.PI * instF) / sr;
       phase2 += (2 * Math.PI * instF * 2) / sr;
       phase3 += (2 * Math.PI * instF * 3) / sr;
+      phase4 += (2 * Math.PI * instF * 4) / sr;
 
-      const formantRipple = 0.07 * Math.sin(2 * Math.PI * 2420 * tLocal);
       pcm[startIdx + i] +=
-        env * (h1Amp * Math.sin(phase1) + h2Amp * Math.sin(phase2) + h3Amp * Math.sin(phase3) + formantRipple);
+        0.55 *
+        env *
+        (h1Amp * Math.sin(phase1) +
+          h2Amp * Math.sin(phase2) +
+          h3Amp * Math.sin(phase3) +
+          h4Amp * Math.sin(phase4));
     }
     cursorSec += durSec + (n.pauseAfterSec ?? 0);
-  }
+  });
 
   return pcm;
 }
