@@ -201,15 +201,104 @@ export class DhrupadAudioEngine {
 
     this.pakhawajBus.connect(comp);
     comp.connect(this.ctx.destination);
+    this.masterComp = comp;
 
     this.syncGainNodes();
     return this.ctx;
+  }
+
+  private masterComp: DynamicsCompressorNode | null = null;
+  private kharajOsc: OscillatorNode | null = null;
+  private kharajFilter: BiquadFilterNode | null = null;
+  private kharajGain: GainNode | null = null;
+  private activeKharajStep: { id: string; swaraId: SwaraId; octaveOffset: number } | null = null;
+
+  public stopKharajTone(): void {
+    if (this.kharajOsc) {
+      const osc = this.kharajOsc;
+      const gain = this.kharajGain;
+      this.kharajOsc = null;
+      this.kharajFilter = null;
+      this.kharajGain = null;
+      try {
+        if (gain && this.ctx) {
+          gain.gain.cancelScheduledValues(this.ctx.currentTime);
+          gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.018);
+        }
+        osc.stop(this.ctx ? this.ctx.currentTime + 0.08 : 0);
+      } catch {
+        try {
+          osc.stop();
+        } catch {
+          // ignore already-stopped oscillator
+        }
+      }
+    }
+    this.activeKharajStep = null;
+  }
+
+  public toggleKharajTone(stepId: string, swaraId: SwaraId, octaveOffset: number): string | null {
+    const ctx = this.ensureContext();
+    const wasSame = this.activeKharajStep?.id === stepId;
+    this.stopKharajTone();
+    if (wasSame || !ctx || !this.masterComp) {
+      return null;
+    }
+
+    const saHz = computeEffectiveSaHz(this.state.baseSaHz, this.state.fineCents);
+    const freq = getSwaraFrequency(swaraId, saHz, octaveOffset, this.state.temperament);
+
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    const nHarm = 16;
+    const real = new Float32Array(nHarm);
+    const imag = new Float32Array(nHarm);
+    for (let k = 1; k < nHarm; k++) {
+      imag[k] = k <= 7 ? 1 / Math.pow(k, 1.25) : 0.05 / k;
+    }
+    osc.setPeriodicWave(ctx.createPeriodicWave(real, imag));
+    osc.frequency.value = freq;
+
+    filter.type = 'lowpass';
+    filter.frequency.value = freq * 4.5;
+
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.setTargetAtTime(0.16, ctx.currentTime, 0.02);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterComp);
+    osc.start();
+
+    this.kharajOsc = osc;
+    this.kharajFilter = filter;
+    this.kharajGain = gain;
+    this.activeKharajStep = { id: stepId, swaraId, octaveOffset };
+    return stepId;
+  }
+
+  private syncKharajToneFrequency(): void {
+    if (!this.ctx || !this.kharajOsc || !this.activeKharajStep) return;
+    const saHz = computeEffectiveSaHz(this.state.baseSaHz, this.state.fineCents);
+    const freq = getSwaraFrequency(
+      this.activeKharajStep.swaraId,
+      saHz,
+      this.activeKharajStep.octaveOffset,
+      this.state.temperament
+    );
+    this.kharajOsc.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.025);
+    if (this.kharajFilter) {
+      this.kharajFilter.frequency.setTargetAtTime(freq * 4.5, this.ctx.currentTime, 0.025);
+    }
   }
 
   public updateState(patch: Partial<SadhanaEngineState>): SadhanaEngineState {
     const prevPakhawaj = this.state.isPakhawajEnabled;
     this.state = { ...this.state, ...patch };
     this.syncGainNodes();
+    this.syncKharajToneFrequency();
 
     if (this.ctx && !prevPakhawaj && this.state.isPakhawajEnabled) {
       this.currentMatra = 0;

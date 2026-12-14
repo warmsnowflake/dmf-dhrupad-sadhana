@@ -7,7 +7,7 @@ import {
 } from '../src/core/shruti.ts';
 import { PAKHAWAJ_TAALS, expandPakhawajBol } from '../src/core/pakhawaj.ts';
 import { estimateVocalPitchNSDF, prefilterVocalPCM } from '../src/core/pitchTracker.ts';
-import { DEFAULT_ENGINE_STATE, MIRAJ_VOICING_PRESETS } from '../src/core/audioEngine.ts';
+import { DEFAULT_ENGINE_STATE, DhrupadAudioEngine, MIRAJ_VOICING_PRESETS } from '../src/core/audioEngine.ts';
 import {
   MIRAJ_RENDER_SAMPLE_RATE,
   buildMirajRoomImpulseChannels,
@@ -116,4 +116,9 @@ const [irL, irR] = buildMirajRoomImpulseChannels(44100);
 expectTrue(irL.length > 44100 && irR.length === irL.length, 'Room IR check');
 expectTrue(MIRAJ_VOICING_PRESETS.length === 3 && DEFAULT_ENGINE_STATE.mirajVoicing === 'meditative', 'Miraj presets check');
 
-console.log('PASS: Verified All-Scale Physical Miraj Manual Tanpura, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');
+// 6. Kharaj tone toggle must NEVER auto-start Tanpura
+const testEngine = new DhrupadAudioEngine();
+testEngine.toggleKharajTone('ma-1', 'M1', -1);
+expectTrue(testEngine.getState().isPlaying === false, 'Toggling Kharaj Ma must not turn on Tanpura');
+
+console.log('PASS: Verified All-Scale Physical Miraj Manual Tanpura, standalone Kharaj tone toggle, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');

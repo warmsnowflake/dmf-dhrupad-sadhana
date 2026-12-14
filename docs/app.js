@@ -144,7 +144,7 @@ let isChhandVoiceGuide = false;
 let isGamakPulseOn = false, gamakTimer = null, gamakBeatToggle = false, gamakSeconds = 0, gamakCycles = 0;
 let gamakLastTickAt = 0, gamakRunTickFn = null;
 let activeGamakOsc = null, activeGamakFilter = null, activeGamakGain = null;
-let activeKharajOsc = null, activeKharajGain = null, activeKharajId = null;
+let activeKharajOsc = null, activeKharajFilter = null, activeKharajGain = null, activeKharajStep = null, activeKharajId = null;
 let kharajHoldSec = 0;
 
 async function requestConcertWakeLock(enable) {
@@ -1083,28 +1083,56 @@ function renderKharajLadder() {
   });
 }
 
+function stopActiveKharajTone() {
+  if (activeKharajOsc) {
+    const oscToStop = activeKharajOsc;
+    const gainToFade = activeKharajGain;
+    activeKharajOsc = null;
+    activeKharajFilter = null;
+    activeKharajGain = null;
+    try {
+      if (gainToFade && ctx) {
+        gainToFade.gain.cancelScheduledValues(ctx.currentTime);
+        gainToFade.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.018);
+      }
+      oscToStop.stop(ctx ? ctx.currentTime + 0.08 : 0);
+    } catch (_) {
+      try { oscToStop.stop(); } catch (__) {}
+    }
+  }
+}
+
+function syncActiveKharajToneFrequency() {
+  if (!activeKharajOsc || !activeKharajStep || !ctx) return;
+  const freq = swaraHz(activeKharajStep.sw, activeKharajStep.oct);
+  activeKharajOsc.frequency.setTargetAtTime(freq, ctx.currentTime, 0.025);
+  if (activeKharajFilter) {
+    activeKharajFilter.frequency.setTargetAtTime(freq * 4.5, ctx.currentTime, 0.025);
+  }
+}
+
 function toggleKharajReferenceTone(step) {
   initAudio();
-  if (!isPlaying) toggleMasterPlay();
-  if (activeKharajOsc) {
-    try { activeKharajOsc.stop(); } catch (_) {}
-    activeKharajOsc = null;
-  }
+  stopActiveKharajTone();
   if (activeKharajId === step.id) {
     activeKharajId = null;
+    activeKharajStep = null;
     renderKharajLadder();
     return;
   }
   activeKharajId = step.id;
+  activeKharajStep = step;
   const freq = swaraHz(step.sw, step.oct);
   const osc = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   osc.setPeriodicWave(bodyWave);
   osc.frequency.value = freq;
   f.type = 'lowpass'; f.frequency.value = freq * 4.5;
-  g.gain.value = 0.16;
+  g.gain.setValueAtTime(0.0001, ctx.currentTime);
+  g.gain.setTargetAtTime(0.16, ctx.currentTime, 0.02);
   osc.connect(f); f.connect(g); g.connect(masterBus);
   osc.start();
   activeKharajOsc = osc;
+  activeKharajFilter = f;
   activeKharajGain = g;
   renderKharajLadder();
 }
@@ -1791,6 +1819,7 @@ function onFineChange() {
   document.getElementById('lblFine').textContent = `${c > 0 ? '+' : ''}${c} c • ${getSaHz().toFixed(1)} Hz`;
   renderRagaTable();
   renderKharajLadder();
+  syncActiveKharajToneFrequency();
   updateGamakLabels();
   syncCustomTanpuraPlaybackRate();
 }
@@ -1798,7 +1827,7 @@ function setTemperament(mode) {
   temperament = mode;
   document.getElementById('btnJI').className = 'seg-btn' + (mode === 'JI' ? ' active' : '');
   document.getElementById('btnTET').className = 'seg-btn' + (mode === 'TET' ? ' active' : '');
-  renderRagaTable(); renderSwarMandal(); renderKharajLadder(); drawShrutiCanvas();
+  renderRagaTable(); renderSwarMandal(); renderKharajLadder(); syncActiveKharajToneFrequency(); drawShrutiCanvas();
 }
 function onRagaChange() {
   const r = RAGAS[document.getElementById('selRaga').value];
@@ -1978,7 +2007,7 @@ function drawShrutiCanvas() {
 // Breath Pacer & Timers
 let breathTimer = null, breathActive = false, breathSec = 0, sessionSec = 0;
 setInterval(() => {
-  if (isPlaying || breathActive || isGamakPulseOn) {
+  if (isPlaying || breathActive || isGamakPulseOn || activeKharajId) {
     sessionSec++;
     const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
     document.getElementById('lblSessionClock').textContent = fmt(sessionSec);
@@ -1998,7 +2027,6 @@ function toggleBreathPacer() {
     document.getElementById('lblBreathPhase').textContent = 'Pacer paused';
     return;
   }
-  if (!isPlaying) toggleMasterPlay();
   breathSec = 0;
   breathTimer = setInterval(() => {
     breathSec = (breathSec + 0.15) % 24;

@@ -68,6 +68,7 @@ export default function App() {
   const [gamakStage, setGamakStage] = useState<'pasa' | 'chhand'>('pasa');
   const [gamakSeconds, setGamakSeconds] = useState<number>(0);
   const [gamakBpm, setGamakBpm] = useState<number>(GAMAK_DEFAULT_BPM);
+  const [activeKharajId, setActiveKharajId] = useState<string | null>(null);
 
   // Bandish notes / fragments state
   const [fragments, setFragments] = useState<BandishFragmentItem[]>([
@@ -107,12 +108,13 @@ export default function App() {
       },
     });
     return () => {
+      engineRef.current?.stopKharajTone();
       engineRef.current?.stop();
     };
   }, []);
 
   useEffect(() => {
-    if (!engineState.isPlaying) return;
+    if (!engineState.isPlaying && !activeKharajId) return;
     const id = setInterval(() => {
       setSessionSeconds((s) => s + 1);
       if (tab === 'gamak' && gamakStage === 'pasa') {
@@ -120,7 +122,7 @@ export default function App() {
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [engineState.isPlaying, tab, gamakStage]);
+  }, [engineState.isPlaying, activeKharajId, tab, gamakStage]);
 
   const activeRaga = useMemo(
     () => DHRUPAD_RAGAS.find((r) => r.id === ragaId) ?? DHRUPAD_RAGAS[0],
@@ -438,15 +440,36 @@ export default function App() {
                 step.octaveOffset,
                 engineState.temperament
               );
+              const isToneOn = activeKharajId === step.id;
               return (
-                <View key={step.id} style={styles.kharajRow}>
+                <Pressable
+                  key={step.id}
+                  onPress={() => {
+                    if (!engineRef.current) return;
+                    const nextId = engineRef.current.toggleKharajTone(
+                      step.id,
+                      step.swaraId,
+                      step.octaveOffset
+                    );
+                    setActiveKharajId(nextId);
+                  }}
+                  style={[
+                    styles.kharajRow,
+                    isToneOn && {
+                      backgroundColor: 'rgba(252, 185, 0, 0.14)',
+                      borderRadius: 8,
+                      paddingHorizontal: 8,
+                    },
+                  ]}
+                >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.shrutiName}>
+                      {isToneOn ? '🔊 ' : ''}
                       {step.label} — <Text style={styles.monoValue}>{hz.toFixed(1)} Hz</Text>
                     </Text>
                     <Text style={styles.mutedText}>{step.guidance}</Text>
                   </View>
-                </View>
+                </Pressable>
               );
             })}
           </View>
