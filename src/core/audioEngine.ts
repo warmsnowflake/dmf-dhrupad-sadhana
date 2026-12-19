@@ -26,6 +26,7 @@ import {
   type MirajVoicingId,
   buildMirajRoomImpulseChannels,
   encodeStereoInt16WAV,
+  encodeWavBytesToDataUri,
   renderCircularMirajLoop,
   synthesizeMirajStringPCM,
 } from './mirajTanpura.ts';
@@ -184,13 +185,7 @@ export class DhrupadAudioEngine {
   }
 
   private canUseNativeBackgroundAudio(): boolean {
-    return (
-      typeof Audio !== 'undefined' &&
-      typeof Blob !== 'undefined' &&
-      typeof URL !== 'undefined' &&
-      typeof URL.createObjectURL === 'function' &&
-      this.sampleBank.size === 0
-    );
+    return typeof Audio !== 'undefined' && this.sampleBank.size === 0;
   }
 
   private ensureBackgroundAudioElement(): HTMLAudioElement | null {
@@ -211,6 +206,18 @@ export class DhrupadAudioEngine {
       el.style.display = 'none';
       doc.body.appendChild(el);
     }
+
+    el.addEventListener('ended', () => {
+      if (this.state.isPlaying && !this.userStoppedIntentionally && this.state.isTanpuraEnabled) {
+        el.loop = true;
+        try {
+          el.currentTime = 0;
+        } catch {
+          // ignore seek error on reset
+        }
+        void el.play().catch(() => {});
+      }
+    });
 
     el.addEventListener('pause', () => {
       if (this.state.isPlaying && !this.userStoppedIntentionally && this.state.isTanpuraEnabled) {
@@ -306,9 +313,7 @@ export class DhrupadAudioEngine {
         loopRes.sampleRate,
         Math.max(0.05, Math.min(1, this.state.tanpuraVolume * 0.92))
       );
-      const prevUrl = this.bgLoopUrl;
-      const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
-      this.bgLoopUrl = URL.createObjectURL(blob);
+      this.bgLoopUrl = encodeWavBytesToDataUri(wavBytes);
       this.bgLoopBaseSaHz = baseSa;
       this.bgLoopKey = sig;
       this.bgLoopResult = loopRes;
@@ -321,9 +326,6 @@ export class DhrupadAudioEngine {
       el.playbackRate = Math.max(0.5, Math.min(2.0, effectiveSa / baseSa));
       el.volume = Math.max(0, Math.min(1, this.state.tanpuraVolume * 0.92));
 
-      if (prevUrl) {
-        setTimeout(() => URL.revokeObjectURL(prevUrl), 1500);
-      }
       void el.play().catch(() => {});
       this.syncMediaSessionMetadata();
       return;

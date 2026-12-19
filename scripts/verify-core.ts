@@ -9,9 +9,11 @@ import { PAKHAWAJ_TAALS, expandPakhawajBol } from '../src/core/pakhawaj.ts';
 import { estimateVocalPitchNSDF, prefilterVocalPCM } from '../src/core/pitchTracker.ts';
 import { DEFAULT_ENGINE_STATE, DhrupadAudioEngine, MIRAJ_VOICING_PRESETS } from '../src/core/audioEngine.ts';
 import {
+  MIRAJ_LOOP_SAMPLE_RATE,
   MIRAJ_RENDER_SAMPLE_RATE,
   buildMirajRoomImpulseChannels,
   encodeStereoInt16WAV,
+  encodeWavBytesToDataUri,
   renderCircularMirajLoop,
   synthesizeMirajStringPCM,
 } from '../src/core/mirajTanpura.ts';
@@ -137,10 +139,12 @@ const loopRes = renderCircularMirajLoop({
   jodiEnabled: true,
 });
 const wavBytes = encodeStereoInt16WAV(loopRes.left, loopRes.right, loopRes.sampleRate, 0.88);
+const dataUri = encodeWavBytesToDataUri(wavBytes);
 const tLoopElapsed = Date.now() - tLoop0;
-console.log(`Rendered & WAV-encoded ${loopRes.loopDurationSec.toFixed(1)}s circular Jodi Miraj loop (${(wavBytes.byteLength / 1024).toFixed(0)} KB) in ${tLoopElapsed} ms`);
+console.log(`Rendered & Data-URI-encoded ${loopRes.loopDurationSec.toFixed(1)}s circular Jodi Miraj loop (${(wavBytes.byteLength / 1024).toFixed(0)} KB WAV) in ${tLoopElapsed} ms`);
 
-expectTrue(loopRes.left.length > 240000 && loopRes.pluckEvents.length === 32, 'Circular Jodi loop geometry check');
+expectTrue(loopRes.left.length > 160000 && loopRes.pluckEvents.length === 16, 'Circular 2-cycle Jodi loop geometry check');
+expectTrue(dataUri.startsWith('data:audio/wav;base64,') && dataUri.length > wavBytes.byteLength, 'WAV data URI check');
 // Verify seamless circular wrap (no click/step discontinuity between last sample N-1 and sample 0)
 const nLoop = loopRes.left.length;
 const seamDeltaL = Math.abs(loopRes.left[0] - loopRes.left[nLoop - 1]);
@@ -153,10 +157,10 @@ expectTrue(
   wavBytes[0] === 82 && wavBytes[1] === 73 && wavBytes[2] === 70 && wavBytes[3] === 70 && // 'RIFF'
   wavBytes[8] === 87 && wavBytes[9] === 65 && wavBytes[10] === 86 && wavBytes[11] === 69 && // 'WAVE'
   wavView.getUint16(22, true) === 2 &&
-  wavView.getUint32(24, true) === MIRAJ_RENDER_SAMPLE_RATE &&
+  wavView.getUint32(24, true) === MIRAJ_LOOP_SAMPLE_RATE &&
   wavView.getUint16(34, true) === 16 &&
   wavBytes.byteLength === 44 + nLoop * 4,
   'Stereo 16-bit RIFF WAV header check'
 );
 
-console.log('PASS: Verified Circular Background/Bluetooth Miraj WAV Loop, All-Scale Tanpura, standalone Kharaj tone toggle, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');
+console.log('PASS: Verified Circular Data-URI Background/Bluetooth Miraj WAV Loop, All-Scale Tanpura, standalone Kharaj tone toggle, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');

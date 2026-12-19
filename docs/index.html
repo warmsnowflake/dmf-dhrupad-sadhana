@@ -537,21 +537,21 @@
                 <span>Manual Pluck Speed</span>
                 <span id="lblTanpuraTempo" class="mono">46 BPM</span>
               </label>
-              <input id="rngTanpuraTempo" type="range" min="32" max="88" value="46" oninput="onTanpuraTempoInput(this.value)" />
+              <input id="rngTanpuraTempo" type="range" min="32" max="88" value="46" oninput="onTanpuraTempoInput(this.value)" onchange="commitTanpuraSliderChange()" />
             </div>
             <div>
               <label for="rngJawari" class="field-label">
                 <span>Cotton Jiva (Jawari) Bloom</span>
                 <span id="lblJawari" class="mono">62%</span>
               </label>
-              <input id="rngJawari" type="range" min="15" max="100" value="62" oninput="onJawariChange(this.value)" />
+              <input id="rngJawari" type="range" min="15" max="100" value="62" oninput="onJawariInput(this.value)" onchange="onJawariChange(this.value)" />
             </div>
             <div>
               <label for="rngTanpuraVol" class="field-label">
                 <span>Tanpura Volume</span>
                 <span id="lblTanpuraVol" class="mono">78%</span>
               </label>
-              <input id="rngTanpuraVol" type="range" min="0" max="100" value="78" oninput="updateVolumes()" />
+              <input id="rngTanpuraVol" type="range" min="0" max="100" value="78" oninput="updateVolumes(false)" onchange="updateVolumes(true)" />
             </div>
           </div>
         </div>

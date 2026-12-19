@@ -301,14 +301,14 @@ function verifyOrRebuildAudioContext(fromUserGesture = false) {
   }
 }
 
-function updateVolumes() {
+function updateVolumes(commitIosSrc = false) {
   const tv = parseFloat(document.getElementById('rngTanpuraVol').value);
   const pv = parseFloat(document.getElementById('rngPakhawajVol').value);
   document.getElementById('lblTanpuraVol').textContent = tv + '%';
   document.getElementById('lblPakhawajVol').textContent = pv + '%';
   if (tanpuraGain && ctx) tanpuraGain.gain.setTargetAtTime((tv / 100) * 0.88, ctx.currentTime, 0.04);
   if (pakhawajGain && ctx) pakhawajGain.gain.setTargetAtTime((pv / 100) * 0.85, ctx.currentTime, 0.04);
-  if (typeof syncBgTanpuraVolume === 'function') syncBgTanpuraVolume();
+  if (typeof syncBgTanpuraVolume === 'function') syncBgTanpuraVolume(Boolean(commitIosSrc));
 }
 
 // Swar Mandal pluck
@@ -351,7 +351,7 @@ function renderSwarMandal() {
 }
 
 // --- 3. PHYSICAL ACOUSTIC MIRAJ MANUAL TANPURA (ALL 12 SCALES G2..C4 • 100% OFFLINE) ---
-const MIRAJ_RENDER_SR = 24000;
+const MIRAJ_RENDER_SR = 16000;
 const SWAYAMBHU_PARTIALS = new Set([2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 20, 24]);
 
 const MIRAJ_VOICING_CONFIGS = {
@@ -571,7 +571,7 @@ const SUPPORTS_MEDIA_ELEMENT_VOLUME = (() => {
   }
 })();
 
-let bgLoopBlobUrl = null;
+let bgLoopDataUri = null;
 let bgLoopSignature = '';
 let bgLoopBaseSaHz = 130.81;
 let bgLoopDurationSec = 0;
@@ -580,11 +580,14 @@ let bgLoopCachedLeft = null;
 let bgLoopCachedRight = null;
 let bgLoopSampleRate = MIRAJ_RENDER_SR;
 let bgLastUiCursorSec = -1;
-let bgRefreshDebounceTimer = null;
-let bgIosVolDebounceTimer = null;
 let userStoppedTanpuraIntentionally = true;
 let tanpuraWasInterrupted = false;
 let recTanpuraSourceNode = null;
+let fallbackTanpuraSourceNode = null;
+let fallbackTanpuraGainNode = null;
+let watchdogTimer = null;
+let watchdogLastAudioTime = -1;
+let watchdogStallTicks = 0;
 let bgAudioEventsBound = false;
 
 function getBgTanpuraAudioEl() {
@@ -614,8 +617,21 @@ function getBgTanpuraAudioEl() {
         try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
       }
     });
+    el.addEventListener('ended', () => {
+      if (isPlaying && !userStoppedTanpuraIntentionally && document.getElementById('chkTanpura')?.checked !== false) {
+        el.loop = true;
+        try { el.currentTime = 0; } catch (_) {}
+        el.play().catch(() => {});
+      }
+    });
     el.addEventListener('pause', () => {
       if (isPlaying && !userStoppedTanpuraIntentionally && document.getElementById('chkTanpura')?.checked) {
+        if (el.ended) {
+          el.loop = true;
+          try { el.currentTime = 0; } catch (_) {}
+          el.play().catch(() => {});
+          return;
+        }
         tanpuraWasInterrupted = true;
         setTanpuraStatusText('Bluetooth / system audio route switched — auto-resuming Tanpura… (tap anywhere if paused)', true);
         [80, 360, 1100, 2400].forEach((ms) => {
@@ -707,7 +723,7 @@ function renderCircularMirajLoopBuffer(baseSa) {
   const jawariAmt = parseFloat(document.getElementById('rngJawari').value) / 100;
   const voicing = MIRAJ_VOICING_CONFIGS[tanpuraSourceMode] ? tanpuraSourceMode : 'meditative';
 
-  const numCycles = 4;
+  const numCycles = 2;
   const beatSec = 60 / bpm;
   const loopDurationSec = numCycles * cycleLen * beatSec;
   const loopSamples = Math.max(2400, Math.round(loopDurationSec * MIRAJ_RENDER_SR));
@@ -926,27 +942,151 @@ function syncRecorderTanpuraMirror() {
   } catch (_) {}
 }
 
-function applyBgWavBlobToAudioEl(el, gainScalar, preserveCurrentTime = false) {
+function encodeWavBytesToDataUri(wavBytes) {
+  const CHUNK = 8192;
+  const parts = [];
+  for (let i = 0; i < wavBytes.length; i += CHUNK) {
+    const sub = wavBytes.subarray(i, Math.min(wavBytes.length, i + CHUNK));
+    let s = '';
+    for (let j = 0; j < sub.length; j++) s += String.fromCharCode(sub[j]);
+    parts.push(s);
+  }
+  return 'data:audio/wav;base64,' + btoa(parts.join(''));
+}
+
+function stopFallbackWebAudioTanpuraLoop() {
+  if (fallbackTanpuraSourceNode) {
+    const node = fallbackTanpuraSourceNode;
+    const gain = fallbackTanpuraGainNode;
+    fallbackTanpuraSourceNode = null;
+    fallbackTanpuraGainNode = null;
+    try {
+      if (gain && ctx) {
+        gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);
+      }
+      node.stop(ctx ? ctx.currentTime + 0.08 : 0);
+    } catch (_) {
+      try { node.stop(); } catch (__) {}
+    }
+  }
+}
+
+function startFallbackWebAudioTanpuraLoop() {
+  if (fallbackTanpuraSourceNode || !isPlaying || !bgLoopCachedLeft || !bgLoopCachedRight) return;
+  if (document.getElementById('chkTanpura')?.checked === false) return;
+  initAudio();
+  if (!ctx || !tanpuraGain) return;
+  if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+    ctx.resume().catch(() => {});
+  }
+  try {
+    const buf = ctx.createBuffer(2, bgLoopCachedLeft.length, bgLoopSampleRate);
+    buf.getChannelData(0).set(bgLoopCachedLeft);
+    buf.getChannelData(1).set(bgLoopCachedRight);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.playbackRate.value = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.setTargetAtTime(1.0, ctx.currentTime, 0.04);
+    src.connect(g);
+    g.connect(tanpuraGain);
+    src.start();
+    fallbackTanpuraSourceNode = src;
+    fallbackTanpuraGainNode = g;
+  } catch (_) {}
+}
+
+function runTanpuraPlaybackWatchdog() {
+  if (!isPlaying || userStoppedTanpuraIntentionally || document.getElementById('chkTanpura')?.checked === false) {
+    watchdogStallTicks = 0;
+    watchdogLastAudioTime = -1;
+    stopFallbackWebAudioTanpuraLoop();
+    return;
+  }
+  const el = document.getElementById('bgTanpuraAudio');
+  if (!el || !bgLoopDataUri) return;
+
+  const cur = el.currentTime || 0;
+  const dur = el.duration;
+  // Guardrail: explicit wrap if mobile decoder reaches end without auto-looping
+  if (el.ended || (Number.isFinite(dur) && dur > 0.5 && cur >= dur - 0.02 && el.paused)) {
+    el.loop = true;
+    try { el.currentTime = 0; } catch (_) {}
+    el.play().catch(() => {});
+    watchdogLastAudioTime = 0;
+    return;
+  }
+
+  const advanced = !el.paused && !el.error && watchdogLastAudioTime >= 0 && Math.abs(cur - watchdogLastAudioTime) > 0.025;
+  watchdogLastAudioTime = cur;
+
+  if (advanced) {
+    watchdogStallTicks = 0;
+    if (fallbackTanpuraSourceNode) stopFallbackWebAudioTanpuraLoop();
+    return;
+  }
+
+  if (el.paused || el.error || watchdogStallTicks >= 1) {
+    watchdogStallTicks++;
+    el.loop = true;
+    el.play().catch(() => {});
+    // Guardrail: if HTMLAudioElement fails to advance for >=2 checks in foreground, engage WebAudio loop fallback seamlessly
+    if (document.visibilityState === 'visible' && watchdogStallTicks >= 2) {
+      startFallbackWebAudioTanpuraLoop();
+    }
+  } else {
+    watchdogStallTicks = 1;
+  }
+}
+
+function ensureTanpuraWatchdogRunning(enable) {
+  if (!enable) {
+    if (watchdogTimer) {
+      clearInterval(watchdogTimer);
+      watchdogTimer = null;
+    }
+    watchdogStallTicks = 0;
+    watchdogLastAudioTime = -1;
+    return;
+  }
+  if (!watchdogTimer) {
+    watchdogLastAudioTime = -1;
+    watchdogStallTicks = 0;
+    watchdogTimer = setInterval(runTanpuraPlaybackWatchdog, 900);
+  }
+}
+
+function applyBgWavDataUriToAudioEl(el, gainScalar, preserveCurrentTime = false) {
   if (!bgLoopCachedLeft || !bgLoopCachedRight) return;
   const resumeAt = preserveCurrentTime && bgLoopDurationSec > 0 ? (el.currentTime % bgLoopDurationSec) : 0;
   const wavBytes = encodeStereoInt16WAV(bgLoopCachedLeft, bgLoopCachedRight, bgLoopSampleRate, gainScalar);
-  const prevUrl = bgLoopBlobUrl;
-  bgLoopBlobUrl = URL.createObjectURL(new Blob([wavBytes], { type: 'audio/wav' }));
-  el.src = bgLoopBlobUrl;
+  bgLoopDataUri = encodeWavBytesToDataUri(wavBytes);
+  el.src = bgLoopDataUri;
   el.loop = true;
   el.preservesPitch = false;
   el.mozPreservesPitch = false;
   el.webkitPreservesPitch = false;
-  el.playbackRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
-  if (resumeAt > 0.05) {
-    try { el.currentTime = resumeAt; } catch (_) {}
-  }
-  if (prevUrl) {
-    setTimeout(() => URL.revokeObjectURL(prevUrl), 1800);
-  }
+  const targetRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+  el.playbackRate = targetRate;
+  el.addEventListener(
+    'loadedmetadata',
+    () => {
+      el.loop = true;
+      el.preservesPitch = false;
+      el.mozPreservesPitch = false;
+      el.webkitPreservesPitch = false;
+      el.playbackRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+      if (resumeAt > 0.05 && resumeAt < (el.duration || bgLoopDurationSec) - 0.05) {
+        try { el.currentTime = resumeAt; } catch (_) {}
+      }
+    },
+    { once: true }
+  );
 }
 
-function syncBgTanpuraVolume() {
+function syncBgTanpuraVolume(commitIosSrc = false) {
   const el = document.getElementById('bgTanpuraAudio');
   if (!el) return;
   const enabled = document.getElementById('chkTanpura')?.checked !== false;
@@ -955,14 +1095,10 @@ function syncBgTanpuraVolume() {
   el.muted = !enabled || tv <= 0;
   if (SUPPORTS_MEDIA_ELEMENT_VOLUME) {
     el.volume = volNorm;
-  } else if (isPlaying && bgLoopCachedLeft) {
-    // iOS Safari ignores HTMLAudioElement.volume; fast 2.5ms Int16 WAV gain re-encode preserves volume control
-    if (bgIosVolDebounceTimer) clearTimeout(bgIosVolDebounceTimer);
-    bgIosVolDebounceTimer = setTimeout(() => {
-      if (!isPlaying || !bgLoopCachedLeft) return;
-      applyBgWavBlobToAudioEl(el, Math.max(0.02, volNorm), true);
-      if (enabled) el.play().catch(() => {});
-    }, 110);
+  } else if (commitIosSrc && isPlaying && bgLoopCachedLeft) {
+    // Committed synchronously inside trusted onchange finger-release user gesture (never inside a setTimeout!)
+    applyBgWavDataUriToAudioEl(el, Math.max(0.02, volNorm), true);
+    if (enabled) el.play().catch(() => {});
   }
 }
 
@@ -972,6 +1108,8 @@ function syncBackgroundTanpuraAudio(forcePlay = false) {
 
   if (!isPlaying) {
     if (!el.paused) el.pause();
+    stopFallbackWebAudioTanpuraLoop();
+    ensureTanpuraWatchdogRunning(false);
     syncTanpuraMediaSession();
     syncRecorderTanpuraMirror();
     return;
@@ -979,6 +1117,7 @@ function syncBackgroundTanpuraAudio(forcePlay = false) {
 
   if (tanpuraSourceMode === 'audio_file' && !customTanpuraBuffer) {
     if (!el.paused) el.pause();
+    stopFallbackWebAudioTanpuraLoop();
     refreshTanpuraStatusNote();
     return;
   }
@@ -988,7 +1127,7 @@ function syncBackgroundTanpuraAudio(forcePlay = false) {
   const tv = parseFloat(document.getElementById('rngTanpuraVol')?.value || '78');
   const volNorm = Math.max(0, Math.min(1, (tv / 100) * 0.92));
 
-  if (sig !== bgLoopSignature || !bgLoopBlobUrl || !bgLoopCachedLeft) {
+  if (sig !== bgLoopSignature || !bgLoopDataUri || !bgLoopCachedLeft) {
     const baseSa = parseFloat(document.getElementById('selSa').value) || 130.81;
     const rendered =
       tanpuraSourceMode === 'audio_file' && customTanpuraBuffer
@@ -1005,9 +1144,14 @@ function syncBackgroundTanpuraAudio(forcePlay = false) {
     bgLastUiCursorSec = -1;
 
     const wavGain = SUPPORTS_MEDIA_ELEMENT_VOLUME ? 0.88 : Math.max(0.02, volNorm);
-    applyBgWavBlobToAudioEl(el, wavGain, false);
+    applyBgWavDataUriToAudioEl(el, wavGain, false);
+    if (fallbackTanpuraSourceNode) {
+      stopFallbackWebAudioTanpuraLoop();
+      startFallbackWebAudioTanpuraLoop();
+    }
   }
 
+  el.loop = true;
   el.muted = !enabled || tv <= 0;
   if (SUPPORTS_MEDIA_ELEMENT_VOLUME) el.volume = volNorm;
   el.preservesPitch = false;
@@ -1016,46 +1160,43 @@ function syncBackgroundTanpuraAudio(forcePlay = false) {
   el.playbackRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
 
   if (enabled && (forcePlay || el.paused)) {
-    el.play().catch(() => {});
-  } else if (!enabled && !el.paused) {
-    el.pause();
+    el.play().catch(() => {
+      if (document.visibilityState === 'visible') startFallbackWebAudioTanpuraLoop();
+    });
+  } else if (!enabled) {
+    if (!el.paused) el.pause();
+    stopFallbackWebAudioTanpuraLoop();
   }
 
+  ensureTanpuraWatchdogRunning(enabled);
   syncTanpuraMediaSession();
   syncRecorderTanpuraMirror();
 }
 
-function scheduleBackgroundTanpuraRefresh(delayMs = 25) {
-  if (bgRefreshDebounceTimer) clearTimeout(bgRefreshDebounceTimer);
-  if (!isPlaying) return;
-  if (delayMs <= 0) {
-    syncBackgroundTanpuraAudio(true);
-    return;
-  }
-  bgRefreshDebounceTimer = setTimeout(() => {
-    if (isPlaying) syncBackgroundTanpuraAudio(true);
-  }, delayMs);
-}
-
 function onTanpuraParamChange() {
   refreshTanpuraStatusNote();
-  scheduleBackgroundTanpuraRefresh(20);
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
 }
 
 function onTanpuraTempoInput(val) {
   document.getElementById('lblTanpuraTempo').textContent = val + ' BPM';
-  scheduleBackgroundTanpuraRefresh(130);
+}
+
+function commitTanpuraSliderChange() {
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
+}
+
+function onJawariInput(val) {
+  document.getElementById('lblJawari').textContent = val + '%';
 }
 
 function onJawariChange(val) {
   document.getElementById('lblJawari').textContent = val + '%';
   if (jawariRebuildTimer) clearTimeout(jawariRebuildTimer);
-  jawariRebuildTimer = setTimeout(() => {
-    mirajBufferCache.clear();
-    mirajPcmCache.clear();
-    bgLoopSignature = '';
-    if (isPlaying) syncBackgroundTanpuraAudio(true);
-  }, 130);
+  mirajBufferCache.clear();
+  mirajPcmCache.clear();
+  bgLoopSignature = '';
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
 }
 
 function flashStringUI(side, strIdx, delayMs) {
@@ -1091,21 +1232,19 @@ function refreshTanpuraStatusNote() {
 }
 
 function syncCustomTanpuraPlaybackRate() {
+  const rate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
   const el = document.getElementById('bgTanpuraAudio');
   if (el && isPlaying && bgLoopBaseSaHz > 0) {
     el.preservesPitch = false;
     el.mozPreservesPitch = false;
     el.webkitPreservesPitch = false;
-    el.playbackRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+    el.playbackRate = rate;
+  }
+  if (fallbackTanpuraSourceNode && ctx && bgLoopBaseSaHz > 0) {
+    try { fallbackTanpuraSourceNode.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.03); } catch (_) {}
   }
   if (recTanpuraSourceNode && ctx && bgLoopBaseSaHz > 0) {
-    try {
-      recTanpuraSourceNode.playbackRate.setTargetAtTime(
-        Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz)),
-        ctx.currentTime,
-        0.03
-      );
-    } catch (_) {}
+    try { recTanpuraSourceNode.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.03); } catch (_) {}
   }
   refreshTanpuraStatusNote();
 }
@@ -1115,6 +1254,8 @@ function startActiveTanpuraSource() {
 }
 
 function stopActiveTanpuraSource() {
+  ensureTanpuraWatchdogRunning(false);
+  stopFallbackWebAudioTanpuraLoop();
   const el = document.getElementById('bgTanpuraAudio');
   if (el && !el.paused) el.pause();
   if (recTanpuraSourceNode) {
@@ -1206,6 +1347,16 @@ async function initTanpuraSourceOnBoot() {
     drawShrutiCanvas();
   }
 
+  // Hydrate voicing synchronously BEFORE awaiting IndexedDB so early user taps are never clobbered asynchronously
+  const savedVoicing = localStorage.getItem('dmf_miraj_voicing') || 'meditative';
+  const sel = document.getElementById('selTanpuraSource');
+  if (sel && Array.from(sel.options).some(o => o.value === savedVoicing)) {
+    sel.value = savedVoicing;
+    onTanpuraSourceChange(savedVoicing, true);
+  } else {
+    onTanpuraSourceChange('meditative', true);
+  }
+
   try {
     const clips = await getAllClipsFromDB();
     const savedSample = clips.find(c => c.id === '__master_tanpura_sample__');
@@ -1220,17 +1371,15 @@ async function initTanpuraSourceOnBoot() {
         const arr = await savedSample.blob.arrayBuffer();
         customTanpuraBuffer = await off.decodeAudioData(arr.slice(0));
       }
+      if (tanpuraSourceMode === 'audio_file') {
+        refreshTanpuraStatusNote();
+        if (isPlaying) {
+          bgLoopSignature = '';
+          syncBackgroundTanpuraAudio(true);
+        }
+      }
     }
   } catch (_) {}
-
-  const savedVoicing = localStorage.getItem('dmf_miraj_voicing') || 'meditative';
-  const sel = document.getElementById('selTanpuraSource');
-  if (sel && Array.from(sel.options).some(o => o.value === savedVoicing)) {
-    sel.value = savedVoicing;
-    onTanpuraSourceChange(savedVoicing, true);
-  } else {
-    onTanpuraSourceChange('meditative', true);
-  }
 }
 
 // Foreground-only visual string pluck animation synced directly to native <audio>.currentTime
@@ -2312,7 +2461,7 @@ function onSaChange() {
   updateGamakLabels();
   drawShrutiCanvas();
   refreshTanpuraStatusNote();
-  scheduleBackgroundTanpuraRefresh(15);
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
 }
 function onFineChange() {
   const c = document.getElementById('rngFine').value;
@@ -2328,7 +2477,7 @@ function setTemperament(mode) {
   document.getElementById('btnJI').className = 'seg-btn' + (mode === 'JI' ? ' active' : '');
   document.getElementById('btnTET').className = 'seg-btn' + (mode === 'TET' ? ' active' : '');
   renderRagaTable(); renderSwarMandal(); renderKharajLadder(); syncActiveKharajToneFrequency(); drawShrutiCanvas();
-  scheduleBackgroundTanpuraRefresh(15);
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
 }
 function onRagaChange() {
   const r = RAGAS[document.getElementById('selRaga').value];
@@ -2342,7 +2491,7 @@ function updateTanpuraUI() {
   document.getElementById('tag-R-0').textContent = s1R === 'same' ? s1 : (s1R === 'SaOct' ? 'Sȧ' : s1R);
   document.getElementById('lblStr1L').textContent = `${s1} · Sa · Sa · Sạ`;
   refreshTanpuraStatusNote();
-  scheduleBackgroundTanpuraRefresh(20);
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
 }
 function onTaalChange() { curMatra = 0; renderMatraGrid(); }
 function onLayaChange() {
@@ -2600,7 +2749,7 @@ function healAudioPipeline(fromUserGesture = false) {
   if (isPlaying && !userStoppedTanpuraIntentionally) {
     const bgEl = getBgTanpuraAudioEl();
     const enabled = document.getElementById('chkTanpura')?.checked !== false;
-    if (enabled && (!bgLoopBlobUrl || bgEl.error)) {
+    if (enabled && (!bgLoopDataUri || bgEl.error)) {
       bgLoopSignature = '';
       syncBackgroundTanpuraAudio(true);
     } else if (enabled && bgEl.paused) {

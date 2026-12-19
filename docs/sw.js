@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmf-dhrupad-sadhana-v10';
+const CACHE_NAME = 'dmf-dhrupad-sadhana-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -30,10 +30,29 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+
+  // Guardrail: never intercept blob:/data:/cross-origin URLs, audio/video elements, or HTTP byte-range media streams
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch (_) {
+    return;
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.origin !== self.location.origin) {
+    return;
+  }
+  if (
+    event.request.headers.has('range') ||
+    event.request.destination === 'audio' ||
+    event.request.destination === 'video'
+  ) {
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        if (res && res.status === 200) {
+        if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }

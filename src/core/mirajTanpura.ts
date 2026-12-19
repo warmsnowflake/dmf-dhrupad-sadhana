@@ -286,14 +286,16 @@ export interface CircularMirajLoopResult {
   pluckEvents: CircularMirajPluckEvent[];
 }
 
+export const MIRAJ_LOOP_SAMPLE_RATE = 16000;
+
 /**
  * Synthesizes a mathematically seamless (C-infinity circularly wrapped) multi-cycle
  * stereo Miraj Manual Tanpura loop with wooden practice-room acoustics, suitable for
  * native OS background & Car Bluetooth `<audio loop>` playback without WebAudio timers.
  */
 export function renderCircularMirajLoop(spec: CircularMirajLoopSpec): CircularMirajLoopResult {
-  const sampleRate = spec.sampleRate ?? MIRAJ_RENDER_SAMPLE_RATE;
-  const numCycles = Math.max(2, spec.numCycles ?? 4);
+  const sampleRate = spec.sampleRate ?? MIRAJ_LOOP_SAMPLE_RATE;
+  const numCycles = Math.max(2, spec.numCycles ?? 2);
   const cycleLen = Math.max(4, Math.min(6, Math.round(spec.cycleLen || 4)));
   const bpm = Math.max(24, Math.min(100, spec.bpm || 46));
   const beatSec = 60 / bpm;
@@ -310,7 +312,7 @@ export function renderCircularMirajLoop(spec: CircularMirajLoopSpec): CircularMi
     const role = roles[strIdx] ?? 'sa1';
     const semiBucket = Math.round(12 * Math.log2(targetHz / 110));
     const bucketHz = 110 * Math.pow(2, semiBucket / 12);
-    const key = `${role}:${semiBucket}:${jawBucket}:${spec.voicing}`;
+    const key = `${role}:${semiBucket}:${jawBucket}:${spec.voicing}:${sampleRate}`;
     let entry = cache.get(key);
     if (!entry) {
       if (cache.size > 36) {
@@ -528,4 +530,46 @@ export function encodeStereoInt16WAV(
 
   return new Uint8Array(buffer);
 }
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/**
+ * Encodes a RIFF WAVE byte array into a self-contained `data:audio/wav;base64,...` URI.
+ * Eliminates `blob:` URL revocation races, WebKit AVAssetResourceLoader byte-range stalls,
+ * and Service Worker fetch interception.
+ */
+export function encodeWavBytesToDataUri(wavBytes: Uint8Array): string {
+  const btoaFn = (globalThis as unknown as { btoa?: (bin: string) => string }).btoa;
+  if (typeof btoaFn === 'function') {
+    const CHUNK = 8192;
+    const parts: string[] = [];
+    for (let i = 0; i < wavBytes.length; i += CHUNK) {
+      const sub = wavBytes.subarray(i, Math.min(wavBytes.length, i + CHUNK));
+      let s = '';
+      for (let j = 0; j < sub.length; j++) s += String.fromCharCode(sub[j]);
+      parts.push(s);
+    }
+    return 'data:audio/wav;base64,' + btoaFn(parts.join(''));
+  }
+
+  let out = '';
+  const len = wavBytes.length;
+  let i = 0;
+  for (; i + 2 < len; i += 3) {
+    const n = (wavBytes[i] << 16) | (wavBytes[i + 1] << 8) | wavBytes[i + 2];
+    out +=
+      B64_CHARS[(n >>> 18) & 63] +
+      B64_CHARS[(n >>> 12) & 63] +
+      B64_CHARS[(n >>> 6) & 63] +
+      B64_CHARS[n & 63];
+  }
+  if (i < len) {
+    const rem = len - i;
+    const n = (wavBytes[i] << 16) | (rem === 2 ? wavBytes[i + 1] << 8 : 0);
+    out += B64_CHARS[(n >>> 18) & 63] + B64_CHARS[(n >>> 12) & 63];
+    out += rem === 2 ? B64_CHARS[(n >>> 6) & 63] + '=' : '==';
+  }
+  return 'data:audio/wav;base64,' + out;
+}
+
 
