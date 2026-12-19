@@ -12,6 +12,7 @@ import {
   MIRAJ_LOOP_SAMPLE_RATE,
   MIRAJ_RENDER_SAMPLE_RATE,
   buildMirajRoomImpulseChannels,
+  buildTiledSeamlessWavDataUri,
   encodeStereoInt16WAV,
   encodeWavBytesToDataUri,
   renderCircularMirajLoop,
@@ -163,4 +164,19 @@ expectTrue(
   'Stereo 16-bit RIFF WAV header check'
 );
 
-console.log('PASS: Verified Circular Data-URI Background/Bluetooth Miraj WAV Loop, All-Scale Tanpura, standalone Kharaj tone toggle, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');
+// Verify 3-frame alignment and 18-tile (~4-min) gapless Hann-overlapped WAV Data-URI builder
+expectTrue(nLoop % 3 === 0, `Circular loop frame count (${nLoop}) must be divisible by 3 for zero-padding Base64 tiling`);
+const tiled0 = Date.now();
+const tiledStream = buildTiledSeamlessWavDataUri(loopRes.left, loopRes.right, loopRes.sampleRate, 0.88, 18);
+const tiledMs = Date.now() - tiled0;
+console.log(`Built ${tiledStream.totalDurationSec.toFixed(1)}s (${tiledStream.numTiles}-tile) gapless Hann WAV Data-URI in ${tiledMs} ms`);
+expectTrue(
+  tiledStream.dataUri.startsWith('data:audio/wav;base64,') &&
+    tiledStream.numTiles === 18 &&
+    tiledStream.handoffTimeSec > 200 &&
+    tiledStream.overlapDurationSec > 0.7 &&
+    tiledStream.totalDurationSec > tiledStream.handoffTimeSec,
+  '18-tile seamless Hann WAV stream geometry check'
+);
+
+console.log('PASS: Verified 4-Min Gapless Tiled Data-URI Miraj Stream, All-Scale Tanpura, standalone Kharaj tone toggle, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');

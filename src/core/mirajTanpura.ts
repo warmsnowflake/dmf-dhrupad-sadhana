@@ -299,8 +299,9 @@ export function renderCircularMirajLoop(spec: CircularMirajLoopSpec): CircularMi
   const cycleLen = Math.max(4, Math.min(6, Math.round(spec.cycleLen || 4)));
   const bpm = Math.max(24, Math.min(100, spec.bpm || 46));
   const beatSec = 60 / bpm;
-  const loopDurationSec = numCycles * cycleLen * beatSec;
-  const loopSamples = Math.max(2400, Math.round(loopDurationSec * sampleRate));
+  const rawDurationSec = numCycles * cycleLen * beatSec;
+  const loopSamples = Math.max(2400, Math.round((rawDurationSec * sampleRate) / 3) * 3);
+  const loopDurationSec = loopSamples / sampleRate;
 
   const dryL = new Float32Array(loopSamples);
   const dryR = new Float32Array(loopSamples);
@@ -538,25 +539,25 @@ const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
  * Eliminates `blob:` URL revocation races, WebKit AVAssetResourceLoader byte-range stalls,
  * and Service Worker fetch interception.
  */
-export function encodeWavBytesToDataUri(wavBytes: Uint8Array): string {
+function encodeRawBytesToBase64(bytes: Uint8Array): string {
   const btoaFn = (globalThis as unknown as { btoa?: (bin: string) => string }).btoa;
   if (typeof btoaFn === 'function') {
     const CHUNK = 8192;
     const parts: string[] = [];
-    for (let i = 0; i < wavBytes.length; i += CHUNK) {
-      const sub = wavBytes.subarray(i, Math.min(wavBytes.length, i + CHUNK));
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const sub = bytes.subarray(i, Math.min(bytes.length, i + CHUNK));
       let s = '';
       for (let j = 0; j < sub.length; j++) s += String.fromCharCode(sub[j]);
       parts.push(s);
     }
-    return 'data:audio/wav;base64,' + btoaFn(parts.join(''));
+    return btoaFn(parts.join(''));
   }
 
   let out = '';
-  const len = wavBytes.length;
+  const len = bytes.length;
   let i = 0;
   for (; i + 2 < len; i += 3) {
-    const n = (wavBytes[i] << 16) | (wavBytes[i + 1] << 8) | wavBytes[i + 2];
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
     out +=
       B64_CHARS[(n >>> 18) & 63] +
       B64_CHARS[(n >>> 12) & 63] +
@@ -565,11 +566,118 @@ export function encodeWavBytesToDataUri(wavBytes: Uint8Array): string {
   }
   if (i < len) {
     const rem = len - i;
-    const n = (wavBytes[i] << 16) | (rem === 2 ? wavBytes[i + 1] << 8 : 0);
+    const n = (bytes[i] << 16) | (rem === 2 ? bytes[i + 1] << 8 : 0);
     out += B64_CHARS[(n >>> 18) & 63] + B64_CHARS[(n >>> 12) & 63];
     out += rem === 2 ? B64_CHARS[(n >>> 6) & 63] + '=' : '==';
   }
-  return 'data:audio/wav;base64,' + out;
+  return out;
 }
+
+export function encodeWavBytesToDataUri(wavBytes: Uint8Array): string {
+  return 'data:audio/wav;base64,' + encodeRawBytesToBase64(wavBytes);
+}
+
+export interface TiledSeamlessWavResult {
+  dataUri: string;
+  unitDurationSec: number;
+  handoffTimeSec: number;
+  overlapDurationSec: number;
+  totalDurationSec: number;
+  numTiles: number;
+}
+
+/**
+ * Builds a multi-minute (default 18 tiles ~= 3.5-4.5 min) continuous stereo 16-bit PCM WAV
+ * `data:audio/wav;base64,...` URI in ~2ms using 3-byte-aligned Base64 tiling, with complementary
+ * phase-locked Hann (`sin^2` head / `cos^2` tail) overlap windows so:
+ *  1. Zero EOF loop wraps occur during 4 minutes of uninterrupted hardware PCM playback.
+ *  2. Dual-deck ping-pong handoff at `handoffTimeSec` reconstructs `sin^2 + cos^2 === 1.0` with 0.000ms break.
+ *  3. Even a frozen-timer background native loop wrap starts/ends at exact 0.000 amplitude (zero step click).
+ */
+export function buildTiledSeamlessWavDataUri(
+  left: Float32Array,
+  right: Float32Array,
+  sampleRate: number,
+  gainScalar = 0.88,
+  numTiles = 18
+): TiledSeamlessWavResult {
+  const rawFrames = Math.min(left.length, right.length);
+  const unitFrames = Math.max(3, Math.floor(rawFrames / 3) * 3);
+  const tiles = Math.max(1, Math.round(numTiles));
+  const overlapFrames = Math.max(
+    3,
+    Math.min(Math.floor(unitFrames / 4) * 3, Math.round((0.84 * sampleRate) / 3) * 3)
+  );
+
+  const softLimit = (val: number): number => {
+    const ax = Math.abs(val);
+    if (ax <= 0.82) return val;
+    const compressed = 0.82 + 0.17 * Math.tanh((ax - 0.82) / 0.17);
+    return val < 0 ? -compressed : compressed;
+  };
+
+  const unit16 = new Int16Array(unitFrames * 2);
+  for (let i = 0; i < unitFrames; i++) {
+    const sL = softLimit(left[i] * gainScalar);
+    const sR = softLimit(right[i] * gainScalar);
+    unit16[i * 2] = Math.max(-32767, Math.min(32767, (sL * 32767) | 0));
+    unit16[i * 2 + 1] = Math.max(-32767, Math.min(32767, (sR * 32767) | 0));
+  }
+
+  const head16 = new Int16Array(unit16);
+  const tail16 = new Int16Array(overlapFrames * 2);
+  for (let i = 0; i < overlapFrames; i++) {
+    const theta = (i / overlapFrames) * (Math.PI * 0.5);
+    const s = Math.sin(theta);
+    const c = Math.cos(theta);
+    const wIn = s * s;
+    const wOut = c * c;
+    head16[i * 2] = Math.round(unit16[i * 2] * wIn);
+    head16[i * 2 + 1] = Math.round(unit16[i * 2 + 1] * wIn);
+    tail16[i * 2] = Math.round(unit16[i * 2] * wOut);
+    tail16[i * 2 + 1] = Math.round(unit16[i * 2 + 1] * wOut);
+  }
+
+  const totalFrames = unitFrames * tiles + overlapFrames;
+  const totalDataBytes = totalFrames * 4;
+
+  // 54-byte RIFF WAVE header (divisible by 3 bytes -> 72 Base64 chars, zero '=' padding!)
+  const hdrBuf = new ArrayBuffer(54);
+  const view = new DataView(hdrBuf);
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 46 + totalDataBytes, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, 'JUNK');
+  view.setUint32(40, 2, true);
+  view.setUint16(44, 0, true);
+  writeAscii(46, 'data');
+  view.setUint32(50, totalDataBytes, true);
+
+  const hdrB64 = encodeRawBytesToBase64(new Uint8Array(hdrBuf));
+  const headB64 = encodeRawBytesToBase64(new Uint8Array(head16.buffer));
+  const midB64 = encodeRawBytesToBase64(new Uint8Array(unit16.buffer));
+  const tailB64 = encodeRawBytesToBase64(new Uint8Array(tail16.buffer));
+
+  return {
+    dataUri: 'data:audio/wav;base64,' + hdrB64 + headB64 + midB64.repeat(tiles - 1) + tailB64,
+    unitDurationSec: unitFrames / sampleRate,
+    handoffTimeSec: (unitFrames * tiles) / sampleRate,
+    overlapDurationSec: overlapFrames / sampleRate,
+    totalDurationSec: totalFrames / sampleRate,
+    numTiles: tiles,
+  };
+}
+
 
 

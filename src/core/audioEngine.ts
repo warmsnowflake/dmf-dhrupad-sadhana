@@ -25,8 +25,7 @@ import {
   type CircularMirajLoopResult,
   type MirajVoicingId,
   buildMirajRoomImpulseChannels,
-  encodeStereoInt16WAV,
-  encodeWavBytesToDataUri,
+  buildTiledSeamlessWavDataUri,
   renderCircularMirajLoop,
   synthesizeMirajStringPCM,
 } from './mirajTanpura.ts';
@@ -307,13 +306,14 @@ export class DhrupadAudioEngine {
         stringCache: this.mirajPcmCache,
       });
 
-      const wavBytes = encodeStereoInt16WAV(
+      const tiled = buildTiledSeamlessWavDataUri(
         loopRes.left,
         loopRes.right,
         loopRes.sampleRate,
-        Math.max(0.05, Math.min(1, this.state.tanpuraVolume * 0.92))
+        Math.max(0.05, Math.min(1, this.state.tanpuraVolume * 0.92)),
+        18
       );
-      this.bgLoopUrl = encodeWavBytesToDataUri(wavBytes);
+      this.bgLoopUrl = tiled.dataUri;
       this.bgLoopBaseSaHz = baseSa;
       this.bgLoopKey = sig;
       this.bgLoopResult = loopRes;

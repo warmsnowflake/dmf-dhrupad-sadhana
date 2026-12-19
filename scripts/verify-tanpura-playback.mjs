@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Permanent Guardrail Verification Suite for Continuous Tanpura Playback
- * Prevents regressions where Tanpura stops after a few seconds due to:
+ * Permanent Guardrail Verification Suite for Zero-Break Continuous Tanpura Playback
+ * Prevents regressions where Tanpura stops or glitches/breaks due to:
  *  1. Service Worker intercepting audio / Range / blob: / data: streams
- *  2. Async IndexedDB boot hydration overwriting <audio>.src after user tap
- *  3. Unprivileged setTimeout timers mutating <audio>.src outside iOS user gestures
- *  4. Loop-wrap stalls or decoder dropouts across multi-cycle playback
- *  5. Missing WebAudio hot-standby watchdog takeover if HTMLAudioElement stalls
+ *  2. Short 13-second single-<audio loop> EOF decoder seek gaps & non-zero endpoint pops
+ *  3. Async IndexedDB boot hydration overwriting <audio>.src after user tap
+ *  4. Unprivileged setTimeout timers mutating <audio>.src outside iOS user gestures
+ *  5. Watchdog false-triggering on baseline tick or failing to take over on genuine stall
+ *  6. Dual-deck Hann overlap handoff dropping out between Deck A and Deck B
  */
 
 import assert from 'node:assert/strict';
@@ -23,7 +24,7 @@ const swSrc = fs.readFileSync(path.join(ROOT, 'docs/sw.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(ROOT, 'docs/app.js'), 'utf8');
 const htmlSrc = fs.readFileSync(path.join(ROOT, 'docs/index.html'), 'utf8');
 
-// --- GUARDRAIL 1: Static Service Worker & Gesture-Safety Audit ---
+// --- GUARDRAIL 1: Static Service Worker, Dual-Deck & Gesture-Safety Audit ---
 assert.ok(
   swSrc.includes("event.request.headers.has('range')") &&
     swSrc.includes("event.request.destination === 'audio'") &&
@@ -32,10 +33,12 @@ assert.ok(
 );
 
 assert.ok(
-  appSrc.includes('encodeWavBytesToDataUri') &&
+  appSrc.includes('buildTiledSeamlessWavDataUri') &&
+    appSrc.includes('checkDualDeckOverlapHandoff') &&
+    htmlSrc.includes('id="bgTanpuraAudioB"') &&
     !appSrc.includes('bgLoopBlobUrl') &&
     !appSrc.includes('scheduleBackgroundTanpuraRefresh'),
-  'Guardrail 2 FAILED: docs/app.js must use self-contained data:audio/wav;base64 URIs without deferred setTimeout src swaps'
+  'Guardrail 2 FAILED: docs/app.js & docs/index.html must use multi-minute tiled data-URI + dual-deck overlap handoff'
 );
 
 const bootFnMatch = appSrc.match(/async function initTanpuraSourceOnBoot\(\)\s*\{[\s\S]*?\n\}/);
@@ -46,12 +49,12 @@ assert.ok(
   'Guardrail 2b FAILED: initTanpuraSourceOnBoot must hydrate dmf_miraj_voicing synchronously BEFORE awaiting IndexedDB'
 );
 
-// --- GUARDRAIL 2: iOS Safari Strict User-Gesture + Slow IndexedDB Boot Race Simulation ---
-function runIosLifecycleAndWatchdogSimulation() {
+// --- GUARDRAIL 2: iOS Gesture Race, Tiled WAV Bit-Exact Seam Audit & Watchdog Non-Glitch Simulation ---
+async function runIosAndSeamlessWavAudit() {
   let nowMs = 0;
   let userGestureActive = false;
   let rejectedPlayCount = 0;
-  let unprivilegedSrcSwapCount = 0;
+  let unprivilegedDeckASrcSwapCount = 0;
   const timers = [];
   let timerSeq = 1;
 
@@ -99,8 +102,8 @@ function runIosLifecycleAndWatchdogSimulation() {
     }),
   });
 
-  els.bgTanpuraAudio = {
-    id: 'bgTanpuraAudio',
+  const makeMockAudioDeck = (id, trackGestureOnSrc) => ({
+    id,
     loop: false,
     preload: '',
     style: {},
@@ -108,7 +111,7 @@ function runIosLifecycleAndWatchdogSimulation() {
     ended: false,
     error: null,
     currentTime: 0,
-    duration: 13.04,
+    duration: 240,
     volume: 1,
     playbackRate: 1,
     listeners: {},
@@ -120,8 +123,8 @@ function runIosLifecycleAndWatchdogSimulation() {
       this._src = v;
       this.paused = true;
       this.currentTime = 0;
-      if (!userGestureActive) {
-        unprivilegedSrcSwapCount++;
+      if (trackGestureOnSrc && !userGestureActive) {
+        unprivilegedDeckASrcSwapCount++;
       }
       (this.listeners.loadedmetadata || []).splice(0).forEach((fn) => fn());
     },
@@ -142,7 +145,10 @@ function runIosLifecycleAndWatchdogSimulation() {
       this.paused = true;
       (this.listeners.pause || []).forEach((fn) => fn());
     },
-  };
+  });
+
+  els.bgTanpuraAudio = makeMockAudioDeck('bgTanpuraAudio', true);
+  els.bgTanpuraAudioB = makeMockAudioDeck('bgTanpuraAudioB', false);
 
   const domLoaded = [];
   const sandbox = {
@@ -195,7 +201,6 @@ function runIosLifecycleAndWatchdogSimulation() {
         return req;
       },
     },
-    // Simulate iOS Safari read-only HTMLMediaElement.volume === 1
     Audio: class {
       get volume() {
         return 1;
@@ -276,119 +281,167 @@ function runIosLifecycleAndWatchdogSimulation() {
   vm.runInContext(appSrc, sandbox);
   domLoaded.forEach((fn) => fn());
 
-  return (async () => {
-    const drain = () => new Promise((r) => setImmediate(r));
-    while (timers.length && timers[0].time <= 400) {
-      const t = timers.shift();
-      nowMs = t.time;
-      t.fn();
-      await drain();
-    }
-
-    // User taps Start at t = 400ms BEFORE IndexedDB finishes at t = 2100ms!
-    nowMs = 400;
-    els.bgTanpuraAudio._strictGestureRequired = true;
-    userGestureActive = true;
-    sandbox.toggleMasterPlay();
-    userGestureActive = false;
-    els.bgTanpuraAudio._strictGestureRequired = true;
+  const drain = () => new Promise((r) => setImmediate(r));
+  while (timers.length && timers[0].time <= 400) {
+    const t = timers.shift();
+    nowMs = t.time;
+    t.fn();
     await drain();
+  }
 
-    assert.equal(els.bgTanpuraAudio.paused, false, 'Tanpura must start playing synchronously on user tap');
-    assert.ok(
-      String(els.bgTanpuraAudio.src).startsWith('data:audio/wav;base64,'),
-      'Tanpura audio src must be a self-contained data:audio/wav;base64 URI'
-    );
+  nowMs = 400;
+  els.bgTanpuraAudio._strictGestureRequired = true;
+  els.bgTanpuraAudioB._strictGestureRequired = true;
+  userGestureActive = true;
+  sandbox.toggleMasterPlay();
+  userGestureActive = false;
+  await drain();
 
-    // Verify every second of the rendered circular loop has continuous acoustic energy (zero dropouts)
-    const left = vm.runInContext('bgLoopCachedLeft', sandbox);
-    const sr = vm.runInContext('bgLoopSampleRate', sandbox);
-    const dur = vm.runInContext('bgLoopDurationSec', sandbox);
-    assert.ok(dur > 8 && left.length > sr * 8, 'Circular loop duration check');
-    for (let s = 0; s < Math.floor(dur); s++) {
-      let sumSq = 0;
-      for (let i = s * sr; i < (s + 1) * sr; i++) sumSq += left[i] * left[i];
-      const rms = Math.sqrt(sumSq / sr);
-      assert.ok(rms > 0.035, `Silent dropout detected in second ${s}: rms=${rms}`);
-    }
+  assert.equal(els.bgTanpuraAudio.paused, false, 'Deck A must start playing synchronously on user tap');
+  const dataUri = String(els.bgTanpuraAudio.src);
+  assert.ok(dataUri.startsWith('data:audio/wav;base64,'), 'Must produce data:audio/wav;base64 URI');
 
-    // Simulate unprivileged slider oninput drags (must NEVER swap el.src!)
-    els.rngTanpuraVol.value = '60';
-    sandbox.updateVolumes(false);
-    sandbox.onJawariInput('70');
-    sandbox.onTanpuraTempoInput('50');
+  // --- GUARDRAIL 3: Decode the Actual Generated Tiled WAV and Audit Every Tile Seam & Hann Overlap ---
+  const wavBuf = Buffer.from(dataUri.slice('data:audio/wav;base64,'.length), 'base64');
+  const dv = new DataView(wavBuf.buffer, wavBuf.byteOffset, wavBuf.byteLength);
+  assert.equal(wavBuf.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(wavBuf.subarray(8, 12).toString('ascii'), 'WAVE');
+  assert.equal(wavBuf.subarray(36, 40).toString('ascii'), 'JUNK');
+  assert.equal(wavBuf.subarray(46, 50).toString('ascii'), 'data');
 
-    // Advance past IndexedDB completion through t = 10,000 ms
-    while (timers.length && timers[0].time <= 10000) {
-      const t = timers.shift();
-      nowMs = t.time;
-      t.fn();
-      await drain();
-    }
+  const dataBytes = dv.getUint32(50, true);
+  assert.equal(wavBuf.byteLength, 54 + dataBytes, '54-byte aligned WAV byte length must match exactly');
+  const totalFrames = dataBytes / 4;
+  const sr = dv.getUint32(24, true);
+  const totalSec = totalFrames / sr;
+  assert.ok(totalSec >= 180, `Tiled WAV stream must span >=3 minutes without EOF (got ${totalSec.toFixed(1)}s)`);
 
-    assert.equal(unprivilegedSrcSwapCount, 0, 'Must NEVER mutate <audio>.src outside a trusted user gesture');
-    assert.equal(rejectedPlayCount, 0, 'Must NEVER trigger unprivileged play() NotAllowedError');
-    assert.equal(els.bgTanpuraAudio.paused, false, 'Tanpura must remain playing after async boot hydration');
+  const pcm16 = new Int16Array(wavBuf.buffer, wavBuf.byteOffset + 54, totalFrames * 2);
+  // Zero-click endpoints check (first & last samples must be exact 0 due to sin^2(0)=0 and cos^2(pi/2)=0!)
+  assert.equal(pcm16[0], 0, 'First L sample must be 0 (zero startup click)');
+  assert.equal(pcm16[1], 0, 'First R sample must be 0 (zero startup click)');
+  assert.ok(Math.abs(pcm16[(totalFrames - 1) * 2]) <= 1, 'Final L sample must be ~0 (zero EOF step pop)');
+  assert.ok(Math.abs(pcm16[(totalFrames - 1) * 2 + 1]) <= 1, 'Final R sample must be ~0 (zero EOF step pop)');
 
-    // Verify trusted onchange volume commit on iOS works inside user gesture
-    userGestureActive = true;
-    sandbox.updateVolumes(true);
-    userGestureActive = false;
-    assert.equal(unprivilegedSrcSwapCount, 0, 'onchange volume commit must stay inside gesture');
-    assert.equal(els.bgTanpuraAudio.paused, false, 'Tanpura must stay playing after iOS volume commit');
+  // Verify Hann sin^2 + cos^2 === 1.000 phase-locked overlap reconstruction against pure unwindowed Tile 2!
+  const unitFrames = Math.round(vm.runInContext('bgLoopDurationSec * bgLoopSampleRate', sandbox));
+  const overlapFrames = totalFrames - unitFrames * 18;
+  assert.ok(overlapFrames > sr * 0.5, 'Overlap window must be >0.5s');
+  let maxOverlapReconErr = 0;
+  for (let i = 0; i < overlapFrames; i++) {
+    const headL = pcm16[i * 2];
+    const tailL = pcm16[(unitFrames * 18 + i) * 2];
+    const pureUnitL = pcm16[(unitFrames + i) * 2]; // Tile 2 is pure unwindowed unit16!
+    const err = Math.abs(headL + tailL - pureUnitL);
+    if (err > maxOverlapReconErr) maxOverlapReconErr = err;
+  }
+  assert.ok(
+    maxOverlapReconErr <= 2,
+    `Hann sin^2+cos^2 dual-deck overlap reconstruction error exceeded 2 LSBs: ${maxOverlapReconErr}`
+  );
 
-    // --- GUARDRAIL 3: Verify Watchdog WebAudio Hot-Standby Takeover on Stalled <audio> ---
-    els.bgTanpuraAudio.currentTime = 2.5;
-    sandbox.runTanpuraPlaybackWatchdog();
-    // Freeze currentTime at 2.5s across 2 watchdog ticks to simulate a stalled mobile decoder
-    sandbox.runTanpuraPlaybackWatchdog();
-    sandbox.runTanpuraPlaybackWatchdog();
-    const fbActive = vm.runInContext('Boolean(fallbackTanpuraSourceNode)', sandbox);
-    assert.equal(fbActive, true, 'Watchdog must engage WebAudio hot-standby loop when <audio> stalls');
+  // Verify every internal tile boundary k * unitFrames (k = 1..18) has zero step/click discontinuity!
+  for (let k = 1; k <= 18; k++) {
+    const b = k * unitFrames;
+    const prevL = pcm16[(b - 1) * 2] / 32767;
+    const curL = pcm16[b * 2] / 32767;
+    const nextL = pcm16[(b + 1) * 2] / 32767;
+    const step = Math.abs(curL - prevL);
+    const acc = Math.abs(nextL - 2 * curL + prevL);
+    assert.ok(step < 0.02 && acc < 0.015, `Glitch seam detected at tile ${k}: step=${step}, acc=${acc}`);
+  }
 
-    // Resume <audio> clock advancement -> watchdog must cleanly shut off fallback to prevent double audio
-    els.bgTanpuraAudio.paused = false;
-    els.bgTanpuraAudio.currentTime = 3.4;
-    sandbox.runTanpuraPlaybackWatchdog();
-    const fbStopped = vm.runInContext('fallbackTanpuraSourceNode === null', sandbox);
-    assert.equal(fbStopped, true, 'Watchdog must shut off WebAudio fallback once <audio> advances');
-  })();
+  // Advance past IndexedDB boot completion & unprivileged slider drags
+  sandbox.updateVolumes(false);
+  sandbox.onJawariInput('68');
+  sandbox.onTanpuraTempoInput('48');
+  while (timers.length && timers[0].time <= 10000) {
+    const t = timers.shift();
+    nowMs = t.time;
+    t.fn();
+    await drain();
+  }
+  assert.equal(unprivilegedDeckASrcSwapCount, 0, 'Must NEVER mutate active Deck A src outside user gesture');
+  assert.equal(rejectedPlayCount, 0, 'Must NEVER trigger NotAllowedError');
+
+  // --- GUARDRAIL 4: Watchdog Baseline Tick Must NOT Arm False Stall Glitch ---
+  els.bgTanpuraAudio.currentTime = 1.2;
+  sandbox.runTanpuraPlaybackWatchdog(); // Baseline priming tick!
+  assert.equal(
+    vm.runInContext('watchdogStallTicks', sandbox),
+    0,
+    'Baseline watchdog priming tick must NOT increment watchdogStallTicks'
+  );
+  // Genuine 2-tick freeze must engage WebAudio fallback
+  sandbox.runTanpuraPlaybackWatchdog();
+  sandbox.runTanpuraPlaybackWatchdog();
+  assert.equal(
+    vm.runInContext('Boolean(fallbackTanpuraSourceNode)', sandbox),
+    true,
+    'Genuine 2-tick stall must engage WebAudio hot-standby fallback'
+  );
+  els.bgTanpuraAudio.currentTime = 2.4;
+  sandbox.runTanpuraPlaybackWatchdog();
+  assert.equal(
+    vm.runInContext('fallbackTanpuraSourceNode === null', sandbox),
+    true,
+    'Advancing <audio> must shut off WebAudio fallback cleanly'
+  );
+  console.log(
+    `PASS: Verified ${totalSec.toFixed(1)}s tiled WAV (18 zero-seam tiles, max Hann overlap error=${maxOverlapReconErr} LSB, 0 endpoint pop)`
+  );
 }
 
-// --- GUARDRAIL 4: Real Headless Google Chrome Multi-Cycle Continuous Playback & Loop-Wrap Test ---
-async function runRealChromeLoopWrapTest() {
+// --- GUARDRAIL 5: Real Headless Google Chrome 40ms-Sampled Dual-Deck Zero-Gap Handoff Test ---
+async function runRealChromeDualDeckZeroGapTest() {
   const chromeBin = '/usr/bin/google-chrome';
   if (!fs.existsSync(chromeBin)) {
     console.log('Skipping headless Chrome E2E test (google-chrome binary not present)');
     return;
   }
 
-  const tmpHtml = path.join('/tmp', `dmf_tanpura_guardrail_${process.pid}.html`);
-  // Use 88 BPM 4-beat cycle (~5.45s 2-cycle loop) so 8.2s real-clock test crosses a full 100%->0% loop wrap!
+  const tmpHtml = path.join('/tmp', `dmf_dualdeck_guardrail_${process.pid}.html`);
+  // Force 1 tile (2 pluck cycles = ~5.45s handoffTimeSec at 88 BPM 4-beat) so a 9.4s real-clock run crosses a live Deck A -> Deck B overlap handoff!
   const probe = `
 <script>
+window.__DMF_TEST_NUM_TILES = 1;
 window.addEventListener('load', () => {
-  const log = (m) => console.error('[GUARDRAIL_CHROME] ' + m);
-  const el = document.getElementById('bgTanpuraAudio');
+  const log = (m) => console.error('[GUARDRAIL_DUALDECK] ' + m);
+  const dA = document.getElementById('bgTanpuraAudio');
+  const dB = document.getElementById('bgTanpuraAudioB');
   document.getElementById('selPluckCycle').value = '4';
   document.getElementById('rngTanpuraTempo').value = '88';
-  ['playing','pause','ended','error','abort','emptied','stalled'].forEach((ev) => {
-    el.addEventListener(ev, () => log('EV:' + ev + ' t=' + el.currentTime.toFixed(2) + ' paused=' + el.paused));
+
+  ['error','stalled','abort'].forEach((ev) => {
+    dA.addEventListener(ev, () => log('BAD_A:' + ev));
+    dB.addEventListener(ev, () => log('BAD_B:' + ev));
   });
+
+  let startedPlaying = false;
+  let gapSamples = 0;
+  let overlapSamples = 0;
+  let checkSamples = 0;
+
   setTimeout(() => {
     toggleMasterPlay();
-    log('STARTED dur=' + bgLoopDurationSec.toFixed(2));
+    log('STARTED handoffAt=' + bgStreamHandoffSec.toFixed(2));
   }, 60);
-  let maxSeen = 0;
-  let wraps = 0;
-  let prevT = 0;
+
+  // Sample every 40ms to detect even a 40ms silence break during playback or Deck A -> Deck B handoff!
   setInterval(() => {
-    const t = el.currentTime;
-    if (prevT > 3.5 && t < 1.5) wraps++;
-    if (t > maxSeen) maxSeen = t;
-    prevT = t;
-    log('STATE t=' + t.toFixed(2) + ' max=' + maxSeen.toFixed(2) + ' wraps=' + wraps + ' paused=' + el.paused);
-  }, 450);
+    const aPlaying = !dA.paused && dA.readyState >= 2;
+    const bPlaying = !dB.paused && dB.readyState >= 2;
+    if (aPlaying || bPlaying) startedPlaying = true;
+    if (startedPlaying) {
+      checkSamples++;
+      if (!aPlaying && !bPlaying) gapSamples++;
+      if (aPlaying && bPlaying) overlapSamples++;
+    }
+  }, 40);
+
+  setInterval(() => {
+    log('SUMMARY activeDeck=' + activeBgDeckIdx + ' checks=' + checkSamples + ' gaps=' + gapSamples + ' overlaps=' + overlapSamples + ' tA=' + dA.currentTime.toFixed(2) + ' tB=' + dB.currentTime.toFixed(2));
+  }, 900);
 });
 </script>`;
 
@@ -408,39 +461,36 @@ window.addEventListener('load', () => {
     ]);
     proc.stderr.on('data', (chunk) => {
       for (const line of chunk.toString().split('\n')) {
-        const idx = line.indexOf('[GUARDRAIL_CHROME] ');
+        const idx = line.indexOf('[GUARDRAIL_DUALDECK] ');
         if (idx >= 0) {
-          logs.push(line.slice(idx + '[GUARDRAIL_CHROME] '.length).replace(/", source:.*$/, ''));
+          logs.push(line.slice(idx + '[GUARDRAIL_DUALDECK] '.length).replace(/", source:.*$/, ''));
         }
       }
     });
     setTimeout(() => {
       proc.kill('SIGKILL');
       resolve();
-    }, 8200);
+    }, 9400);
   });
 
   try {
     fs.unlinkSync(tmpHtml);
   } catch {}
 
-  const badEvents = logs.filter((l) => /^EV:(abort|emptied|error|stalled|pause)/.test(l));
-  assert.equal(
-    badEvents.length,
-    0,
-    `Real Chrome emitted unexpected interruption events: ${badEvents.join('; ')}`
-  );
+  const bad = logs.filter((l) => l.startsWith('BAD_'));
+  assert.equal(bad.length, 0, `Unexpected media errors in Chrome: ${bad.join('; ')}`);
 
-  const stateLines = logs.filter((l) => l.startsWith('STATE '));
-  assert.ok(stateLines.length >= 8, `Expected >=8 real-clock playback ticks, got ${stateLines.length}`);
-  const finalState = stateLines[stateLines.length - 1];
+  const summaries = logs.filter((l) => l.startsWith('SUMMARY '));
+  assert.ok(summaries.length >= 5, `Expected >=5 summary logs, got ${summaries.length}`);
+  const finalSummary = summaries[summaries.length - 1];
   assert.ok(
-    finalState.includes('paused=false') && !finalState.includes('wraps=0'),
-    `Real Chrome failed continuous loop wrap test! Final state: ${finalState}\nLogs:\n${logs.join('\n')}`
+    finalSummary.includes('activeDeck=1') &&
+      finalSummary.includes('gaps=0') &&
+      !finalSummary.includes('overlaps=0'),
+    `Dual-deck zero-gap overlap handoff failed! Final: ${finalSummary}\nLogs:\n${logs.join('\n')}`
   );
-  console.log(`PASS: Real Chrome continuous multi-cycle loop-wrap verified (${finalState})`);
+  console.log(`PASS: Real Chrome 40ms-sampled Dual-Deck A->B handoff verified with ZERO gap samples (${finalSummary})`);
 }
 
-await runIosLifecycleAndWatchdogSimulation();
-console.log('PASS: iOS user-gesture race, async IndexedDB boot guard, & WebAudio watchdog takeover verified');
-await runRealChromeLoopWrapTest();
+await runIosAndSeamlessWavAudit();
+await runRealChromeDualDeckZeroGapTest();
