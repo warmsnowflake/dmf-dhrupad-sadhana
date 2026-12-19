@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   Image,
   Pressable,
   SafeAreaView,
@@ -107,7 +108,46 @@ export default function App() {
         setActiveBol(bol);
       },
     });
+    const onRecover = () => {
+      engineRef.current?.healAudioSession();
+    };
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') onRecover();
+    });
+
+    const gWin = globalThis as unknown as {
+      addEventListener?: (ev: string, fn: () => void, opts?: unknown) => void;
+      removeEventListener?: (ev: string, fn: () => void) => void;
+      document?: {
+        visibilityState?: string;
+        addEventListener?: (ev: string, fn: () => void) => void;
+        removeEventListener?: (ev: string, fn: () => void) => void;
+      };
+      navigator?: {
+        mediaDevices?: {
+          addEventListener?: (ev: string, fn: () => void) => void;
+          removeEventListener?: (ev: string, fn: () => void) => void;
+        };
+      };
+    };
+    const onVis = () => {
+      if (!gWin.document?.visibilityState || gWin.document.visibilityState === 'visible') {
+        onRecover();
+      }
+    };
+    gWin.document?.addEventListener?.('visibilitychange', onVis);
+    gWin.addEventListener?.('pageshow', onRecover);
+    gWin.addEventListener?.('focus', onRecover);
+    gWin.addEventListener?.('pointerdown', onRecover, { passive: true });
+    gWin.navigator?.mediaDevices?.addEventListener?.('devicechange', onRecover);
+
     return () => {
+      appStateSub.remove();
+      gWin.document?.removeEventListener?.('visibilitychange', onVis);
+      gWin.removeEventListener?.('pageshow', onRecover);
+      gWin.removeEventListener?.('focus', onRecover);
+      gWin.removeEventListener?.('pointerdown', onRecover);
+      gWin.navigator?.mediaDevices?.removeEventListener?.('devicechange', onRecover);
       engineRef.current?.stopKharajTone();
       engineRef.current?.stop();
     };

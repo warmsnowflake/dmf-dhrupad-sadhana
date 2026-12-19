@@ -22,8 +22,11 @@ import {
   expandPakhawajBol,
 } from './pakhawaj.ts';
 import {
+  type CircularMirajLoopResult,
   type MirajVoicingId,
   buildMirajRoomImpulseChannels,
+  encodeStereoInt16WAV,
+  renderCircularMirajLoop,
   synthesizeMirajStringPCM,
 } from './mirajTanpura.ts';
 
@@ -134,6 +137,14 @@ export class DhrupadAudioEngine {
   private pakhawajBus: GainNode | null = null;
   private sampleBank = new Map<string, StudioSampleDescriptor[]>();
   private mirajCache = new Map<string, { buf: AudioBuffer; baseHz: number }>();
+  private mirajPcmCache = new Map<string, { pcm: Float32Array; baseHz: number }>();
+  private bgAudioEl: HTMLAudioElement | null = null;
+  private bgLoopUrl: string | null = null;
+  private bgLoopBaseSaHz = 130.81;
+  private bgLoopKey = '';
+  private bgLoopResult: CircularMirajLoopResult | null = null;
+  private lastPluckUiCursor = -1;
+  private userStoppedIntentionally = true;
 
   private state: SadhanaEngineState = { ...DEFAULT_ENGINE_STATE };
   private callbacks: EngineCallbacks;
@@ -161,10 +172,222 @@ export class DhrupadAudioEngine {
     this.sampleBank.set(bucketKey, existing);
   }
 
+  private enforcePlaybackAudioSession(): void {
+    const nav = (globalThis as unknown as { navigator?: { audioSession?: { type: string } } }).navigator;
+    if (nav?.audioSession) {
+      try {
+        nav.audioSession.type = 'playback';
+      } catch {
+        // ignore unsupported browser audioSession assignment
+      }
+    }
+  }
+
+  private canUseNativeBackgroundAudio(): boolean {
+    return (
+      typeof Audio !== 'undefined' &&
+      typeof Blob !== 'undefined' &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function' &&
+      this.sampleBank.size === 0
+    );
+  }
+
+  private ensureBackgroundAudioElement(): HTMLAudioElement | null {
+    if (!this.canUseNativeBackgroundAudio()) return null;
+    if (this.bgAudioEl) return this.bgAudioEl;
+
+    const el = new Audio();
+    el.loop = true;
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    el.setAttribute('webkit-playsinline', '');
+    (el as unknown as { preservesPitch?: boolean; mozPreservesPitch?: boolean; webkitPreservesPitch?: boolean }).preservesPitch = false;
+    (el as unknown as { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
+    (el as unknown as { webkitPreservesPitch?: boolean }).webkitPreservesPitch = false;
+
+    const doc = (globalThis as unknown as { document?: Document }).document;
+    if (doc?.body) {
+      el.style.display = 'none';
+      doc.body.appendChild(el);
+    }
+
+    el.addEventListener('pause', () => {
+      if (this.state.isPlaying && !this.userStoppedIntentionally && this.state.isTanpuraEnabled) {
+        for (const delay of [90, 420, 1200]) {
+          setTimeout(() => {
+            if (this.state.isPlaying && !this.userStoppedIntentionally && this.bgAudioEl?.paused) {
+              void this.bgAudioEl.play().catch(() => {});
+            }
+          }, delay);
+        }
+      }
+    });
+
+    el.addEventListener('error', () => {
+      if (this.state.isPlaying && !this.userStoppedIntentionally) {
+        this.bgLoopKey = '';
+        this.syncBackgroundTanpuraStream(true);
+      }
+    });
+
+    this.bgAudioEl = el;
+    return el;
+  }
+
+  private computeLoopSignature(): string {
+    return [
+      this.state.baseSaHz.toFixed(2),
+      this.state.temperament,
+      this.state.tanpuraString1L,
+      this.state.tanpuraString1R,
+      this.state.isJodiEnabled ? '1' : '0',
+      this.state.pluckCycleBeats,
+      Math.round(this.state.tanpuraBpm),
+      Math.round(this.state.jawariRichness * 25),
+      this.state.mirajVoicing,
+    ].join('|');
+  }
+
+  private syncBackgroundTanpuraStream(forcePlay = false): void {
+    const el = this.ensureBackgroundAudioElement();
+    if (!el) return;
+
+    if (!this.state.isPlaying || !this.state.isTanpuraEnabled) {
+      if (!el.paused) el.pause();
+      return;
+    }
+
+    this.enforcePlaybackAudioSession();
+    const sig = this.computeLoopSignature();
+    if (sig !== this.bgLoopKey || !this.bgLoopUrl) {
+      const savedFine = this.state.fineCents;
+      const baseSa = this.state.baseSaHz;
+      const calcBaseFreq = (sIdx: number, isRight: boolean): number => {
+        const octShift = isRight && this.state.tanpuraString1R === 'SaOct' ? 1 : 0;
+        if (sIdx === 0) {
+          const s1 =
+            isRight && this.state.tanpuraString1R !== 'same' && this.state.tanpuraString1R !== 'SaOct'
+              ? this.state.tanpuraString1R
+              : this.state.tanpuraString1L;
+          return getSwaraFrequency(STRING1_TO_SWARA[s1], baseSa, -1 + octShift, this.state.temperament);
+        }
+        if (sIdx === 1 || sIdx === 2) return getSwaraFrequency('Sa', baseSa, octShift, this.state.temperament);
+        return getSwaraFrequency('Sa', baseSa, -1 + octShift, this.state.temperament);
+      };
+
+      const freqsL: [number, number, number, number] = [
+        calcBaseFreq(0, false),
+        calcBaseFreq(1, false),
+        calcBaseFreq(2, false),
+        calcBaseFreq(3, false),
+      ];
+      const freqsR: [number, number, number, number] = [
+        calcBaseFreq(0, true),
+        calcBaseFreq(1, true),
+        calcBaseFreq(2, true),
+        calcBaseFreq(3, true),
+      ];
+
+      const loopRes = renderCircularMirajLoop({
+        stringFreqsL: freqsL,
+        stringFreqsR: freqsR,
+        cycleLen: this.state.pluckCycleBeats,
+        bpm: this.state.tanpuraBpm,
+        jawari: this.state.jawariRichness,
+        voicing: this.state.mirajVoicing,
+        jodiEnabled: this.state.isJodiEnabled,
+        stringCache: this.mirajPcmCache,
+      });
+
+      const wavBytes = encodeStereoInt16WAV(
+        loopRes.left,
+        loopRes.right,
+        loopRes.sampleRate,
+        Math.max(0.05, Math.min(1, this.state.tanpuraVolume * 0.92))
+      );
+      const prevUrl = this.bgLoopUrl;
+      const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+      this.bgLoopUrl = URL.createObjectURL(blob);
+      this.bgLoopBaseSaHz = baseSa;
+      this.bgLoopKey = sig;
+      this.bgLoopResult = loopRes;
+      this.lastPluckUiCursor = -1;
+
+      el.src = this.bgLoopUrl;
+      el.loop = true;
+      (el as unknown as { preservesPitch?: boolean }).preservesPitch = false;
+      const effectiveSa = computeEffectiveSaHz(baseSa, savedFine);
+      el.playbackRate = Math.max(0.5, Math.min(2.0, effectiveSa / baseSa));
+      el.volume = Math.max(0, Math.min(1, this.state.tanpuraVolume * 0.92));
+
+      if (prevUrl) {
+        setTimeout(() => URL.revokeObjectURL(prevUrl), 1500);
+      }
+      void el.play().catch(() => {});
+      this.syncMediaSessionMetadata();
+      return;
+    }
+
+    const effectiveSa = computeEffectiveSaHz(this.state.baseSaHz, this.state.fineCents);
+    el.playbackRate = Math.max(0.5, Math.min(2.0, effectiveSa / this.bgLoopBaseSaHz));
+    el.volume = Math.max(0, Math.min(1, this.state.tanpuraVolume * 0.92));
+    if (forcePlay || el.paused) {
+      void el.play().catch(() => {});
+    }
+    this.syncMediaSessionMetadata();
+  }
+
+  private syncMediaSessionMetadata(): void {
+    const nav = (globalThis as unknown as {
+      navigator?: {
+        mediaSession?: {
+          metadata: unknown;
+          playbackState: string;
+          setActionHandler?: (action: string, handler: (() => void) | null) => void;
+        };
+      };
+    }).navigator;
+    if (!nav?.mediaSession) return;
+    try {
+      const MM = (globalThis as unknown as { MediaMetadata?: new (init: Record<string, unknown>) => unknown })
+        .MediaMetadata;
+      if (MM) {
+        const saHz = computeEffectiveSaHz(this.state.baseSaHz, this.state.fineCents);
+        nav.mediaSession.metadata = new MM({
+          title: `Miraj Tanpura • ${saHz.toFixed(1)} Hz (${this.state.tanpuraString1L}–Sa–Sa–Sạ)`,
+          artist: 'Guru Mukund Dev Sahoo • DMF Dhrupad Sadhana',
+          album: 'Padma Shri Gundecha Brothers Parampara',
+        });
+      }
+      nav.mediaSession.playbackState = this.state.isPlaying ? 'playing' : 'paused';
+      nav.mediaSession.setActionHandler?.('play', () => {
+        if (!this.state.isPlaying) this.start();
+        else this.healAudioSession();
+      });
+      nav.mediaSession.setActionHandler?.('pause', () => {
+        if (this.state.isPlaying) this.stop();
+      });
+      nav.mediaSession.setActionHandler?.('stop', () => {
+        if (this.state.isPlaying) this.stop();
+      });
+    } catch {
+      // ignore partial MediaSession implementations
+    }
+  }
+
   public ensureContext(): AudioContext | null {
+    this.enforcePlaybackAudioSession();
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
-      return this.ctx;
+      const st = this.ctx.state as string;
+      if (st === 'closed') {
+        this.ctx = null;
+      } else {
+        if (st === 'suspended' || st === 'interrupted') {
+          void this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
+      }
     }
     const AC =
       (globalThis as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext })
@@ -173,6 +396,14 @@ export class DhrupadAudioEngine {
     if (!AC) return null;
 
     this.ctx = new AC();
+    this.ctx.onstatechange = () => {
+      if (!this.ctx) return;
+      const st = this.ctx.state as string;
+      if ((this.state.isPlaying || this.activeKharajStep) && (st === 'suspended' || st === 'interrupted')) {
+        void this.ctx.resume().catch(() => {});
+      }
+    };
+
     const comp = this.ctx.createDynamicsCompressor();
     comp.threshold.value = -10;
     comp.ratio.value = 3.5;
@@ -180,7 +411,7 @@ export class DhrupadAudioEngine {
     this.tanpuraBus = this.ctx.createGain();
     this.pakhawajBus = this.ctx.createGain();
 
-    // Intimate wooden practice-room convolution reverb (82% dry + 22% room ambience)
+    // Intimate wooden practice-room convolution reverb (84% dry + 22% room ambience)
     const dryGain = this.ctx.createGain();
     dryGain.gain.value = 0.84;
     const wetGain = this.ctx.createGain();
@@ -205,6 +436,80 @@ export class DhrupadAudioEngine {
 
     this.syncGainNodes();
     return this.ctx;
+  }
+
+  /**
+   * Self-heals both native background `<audio>` and WebAudio `AudioContext` after
+   * switching apps, lock/unlock, phone calls, or Car Bluetooth A2DP/HFP route transitions.
+   */
+  public healAudioSession(): void {
+    this.enforcePlaybackAudioSession();
+    if (this.state.isPlaying && this.canUseNativeBackgroundAudio()) {
+      this.syncBackgroundTanpuraStream(true);
+    }
+
+    if (!this.ctx) {
+      if (this.state.isPlaying || this.activeKharajStep) {
+        this.ensureContext();
+      }
+      return;
+    }
+
+    const st = this.ctx.state as string;
+    if (st === 'closed') {
+      this.rebuildAudioContext();
+      return;
+    }
+    if (st === 'suspended' || st === 'interrupted') {
+      void this.ctx.resume().catch(() => {});
+    }
+
+    // Watchdog probe for Bluetooth sample-rate switches that leave AudioContext clock frozen
+    if (this.state.isPlaying || this.activeKharajStep) {
+      const snapCtx = this.ctx;
+      const t0 = snapCtx.currentTime;
+      setTimeout(() => {
+        if (this.ctx !== snapCtx) return;
+        const curState = snapCtx.state as string;
+        const clockFrozen = curState === 'running' && Math.abs(snapCtx.currentTime - t0) < 0.001;
+        if (curState === 'closed' || clockFrozen) {
+          this.rebuildAudioContext();
+        } else if ((this.state.isPlaying || this.activeKharajStep) && (curState === 'suspended' || curState === 'interrupted')) {
+          void snapCtx.resume().catch(() => {});
+        }
+      }, 240);
+    }
+  }
+
+  private rebuildAudioContext(): void {
+    const savedKharaj = this.activeKharajStep ? { ...this.activeKharajStep } : null;
+    if (this.ctx) {
+      try {
+        void this.ctx.close().catch(() => {});
+      } catch {
+        // ignore close error on dead context
+      }
+    }
+    this.ctx = null;
+    this.tanpuraBus = null;
+    this.pakhawajBus = null;
+    this.masterComp = null;
+    this.kharajOsc = null;
+    this.kharajFilter = null;
+    this.kharajGain = null;
+    this.activeKharajStep = null;
+    this.mirajCache.clear();
+
+    const fresh = this.ensureContext();
+    if (!fresh) return;
+
+    this.nextPluckL = fresh.currentTime + 0.05;
+    this.nextPluckR = fresh.currentTime + 0.34;
+    this.nextMatraTime = fresh.currentTime + 0.05;
+
+    if (savedKharaj) {
+      this.toggleKharajTone(savedKharaj.id, savedKharaj.swaraId, savedKharaj.octaveOffset);
+    }
   }
 
   private masterComp: DynamicsCompressorNode | null = null;
@@ -299,6 +604,9 @@ export class DhrupadAudioEngine {
     this.state = { ...this.state, ...patch };
     this.syncGainNodes();
     this.syncKharajToneFrequency();
+    if (this.state.isPlaying && this.canUseNativeBackgroundAudio()) {
+      this.syncBackgroundTanpuraStream(false);
+    }
 
     if (this.ctx && !prevPakhawaj && this.state.isPakhawajEnabled) {
       this.currentMatra = 0;
@@ -308,8 +616,12 @@ export class DhrupadAudioEngine {
   }
 
   public start(): SadhanaEngineState {
+    this.userStoppedIntentionally = false;
     const ctx = this.ensureContext();
     this.state.isPlaying = true;
+    if (this.canUseNativeBackgroundAudio()) {
+      this.syncBackgroundTanpuraStream(true);
+    }
     if (ctx) {
       this.strIdxL = 0;
       this.strIdxR = 0;
@@ -325,8 +637,13 @@ export class DhrupadAudioEngine {
   }
 
   public stop(): SadhanaEngineState {
+    this.userStoppedIntentionally = true;
     this.state.isPlaying = false;
     this.state.isPakhawajEnabled = false;
+    if (this.bgAudioEl && !this.bgAudioEl.paused) {
+      this.bgAudioEl.pause();
+    }
+    this.syncMediaSessionMetadata();
     if (this.schedulerId) {
       clearInterval(this.schedulerId);
       this.schedulerId = null;
@@ -494,37 +811,63 @@ export class DhrupadAudioEngine {
   }
 
   private tickScheduler(): void {
-    if (!this.state.isPlaying || !this.ctx) return;
-    const lookahead = this.ctx.currentTime + 0.12;
-    const tanpuraBeatSec = 60 / this.state.tanpuraBpm;
+    if (!this.state.isPlaying) return;
 
-    while (this.nextPluckL < lookahead) {
-      if (this.state.isTanpuraEnabled && this.strIdxL < 4) {
-        const sIdx = this.strIdxL;
-        const humanJitter = (Math.random() - 0.5) * 0.022;
-        const pluckTime = Math.max(this.ctx.currentTime + 0.005, this.nextPluckL + humanJitter);
-        this.pluckTanpura(sIdx, this.getStringFrequency(sIdx, false), pluckTime, this.state.isJodiEnabled ? -0.32 : 0);
-        const delayMs = Math.max(0, (pluckTime - this.ctx.currentTime) * 1000);
-        setTimeout(() => this.callbacks.onTanpuraPluck?.('L', sIdx), delayMs);
+    if (this.canUseNativeBackgroundAudio()) {
+      if (this.bgAudioEl && !this.bgAudioEl.paused && this.bgLoopResult && this.state.isTanpuraEnabled) {
+        const dur = this.bgLoopResult.loopDurationSec;
+        if (dur > 0) {
+          const cur = this.bgAudioEl.currentTime % dur;
+          const prev = this.lastPluckUiCursor;
+          for (const ev of this.bgLoopResult.pluckEvents) {
+            const hit =
+              prev >= 0 &&
+              (cur >= prev ? ev.timeSec > prev && ev.timeSec <= cur : ev.timeSec > prev || ev.timeSec <= cur);
+            if (hit) {
+              this.callbacks.onTanpuraPluck?.(ev.side, ev.stringIndex);
+            }
+          }
+          this.lastPluckUiCursor = cur;
+        }
       }
-      this.strIdxL = (this.strIdxL + 1) % this.state.pluckCycleBeats;
-      this.nextPluckL += tanpuraBeatSec;
+    } else if (this.ctx) {
+      if (this.nextPluckL < this.ctx.currentTime - 0.25) this.nextPluckL = this.ctx.currentTime + 0.04;
+      if (this.nextPluckR < this.ctx.currentTime - 0.25) this.nextPluckR = this.ctx.currentTime + 0.30;
+      const lookahead = this.ctx.currentTime + 0.12;
+      const tanpuraBeatSec = 60 / this.state.tanpuraBpm;
+
+      while (this.nextPluckL < lookahead) {
+        if (this.state.isTanpuraEnabled && this.strIdxL < 4) {
+          const sIdx = this.strIdxL;
+          const humanJitter = (Math.random() - 0.5) * 0.022;
+          const pluckTime = Math.max(this.ctx.currentTime + 0.005, this.nextPluckL + humanJitter);
+          this.pluckTanpura(sIdx, this.getStringFrequency(sIdx, false), pluckTime, this.state.isJodiEnabled ? -0.32 : 0);
+          const delayMs = Math.max(0, (pluckTime - this.ctx.currentTime) * 1000);
+          setTimeout(() => this.callbacks.onTanpuraPluck?.('L', sIdx), delayMs);
+        }
+        this.strIdxL = (this.strIdxL + 1) % this.state.pluckCycleBeats;
+        this.nextPluckL += tanpuraBeatSec;
+      }
+
+      while (this.nextPluckR < lookahead) {
+        if (this.state.isTanpuraEnabled && this.state.isJodiEnabled && this.strIdxR < 4) {
+          const sIdx = this.strIdxR;
+          const humanJitter = (Math.random() - 0.5) * 0.022;
+          const pluckTime = Math.max(this.ctx.currentTime + 0.005, this.nextPluckR + humanJitter);
+          this.pluckTanpura(sIdx, this.getStringFrequency(sIdx, true), pluckTime, 0.32);
+          const delayMs = Math.max(0, (pluckTime - this.ctx.currentTime) * 1000);
+          setTimeout(() => this.callbacks.onTanpuraPluck?.('R', sIdx), delayMs);
+        }
+        this.strIdxR = (this.strIdxR + 1) % this.state.pluckCycleBeats;
+        this.nextPluckR += tanpuraBeatSec * 1.022;
+      }
     }
 
-    while (this.nextPluckR < lookahead) {
-      if (this.state.isTanpuraEnabled && this.state.isJodiEnabled && this.strIdxR < 4) {
-        const sIdx = this.strIdxR;
-        const humanJitter = (Math.random() - 0.5) * 0.022;
-        const pluckTime = Math.max(this.ctx.currentTime + 0.005, this.nextPluckR + humanJitter);
-        this.pluckTanpura(sIdx, this.getStringFrequency(sIdx, true), pluckTime, 0.32);
-        const delayMs = Math.max(0, (pluckTime - this.ctx.currentTime) * 1000);
-        setTimeout(() => this.callbacks.onTanpuraPluck?.('R', sIdx), delayMs);
+    if (this.state.isPakhawajEnabled && this.ctx) {
+      if (this.nextMatraTime < this.ctx.currentTime - 0.25) {
+        this.nextMatraTime = this.ctx.currentTime + 0.04;
       }
-      this.strIdxR = (this.strIdxR + 1) % this.state.pluckCycleBeats;
-      this.nextPluckR += tanpuraBeatSec * 1.022;
-    }
-
-    if (this.state.isPakhawajEnabled) {
+      const lookahead = this.ctx.currentTime + 0.12;
       const taal = PAKHAWAJ_TAALS.find((t) => t.id === this.state.taalId) ?? PAKHAWAJ_TAALS[0];
       const matraSec = 60 / this.state.pakhawajBpm;
       while (this.nextMatraTime < lookahead) {

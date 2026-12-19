@@ -258,3 +258,274 @@ export function buildMirajRoomImpulseChannels(sampleRate: number): [Float32Array
 
   return [left, right];
 }
+
+export interface CircularMirajPluckEvent {
+  timeSec: number;
+  side: 'L' | 'R';
+  stringIndex: number;
+}
+
+export interface CircularMirajLoopSpec {
+  stringFreqsL: [number, number, number, number];
+  stringFreqsR?: [number, number, number, number];
+  cycleLen: number;
+  bpm: number;
+  jawari: number;
+  voicing: MirajVoicingId;
+  jodiEnabled: boolean;
+  sampleRate?: number;
+  numCycles?: number;
+  stringCache?: Map<string, { pcm: Float32Array; baseHz: number }>;
+}
+
+export interface CircularMirajLoopResult {
+  left: Float32Array;
+  right: Float32Array;
+  sampleRate: number;
+  loopDurationSec: number;
+  pluckEvents: CircularMirajPluckEvent[];
+}
+
+/**
+ * Synthesizes a mathematically seamless (C-infinity circularly wrapped) multi-cycle
+ * stereo Miraj Manual Tanpura loop with wooden practice-room acoustics, suitable for
+ * native OS background & Car Bluetooth `<audio loop>` playback without WebAudio timers.
+ */
+export function renderCircularMirajLoop(spec: CircularMirajLoopSpec): CircularMirajLoopResult {
+  const sampleRate = spec.sampleRate ?? MIRAJ_RENDER_SAMPLE_RATE;
+  const numCycles = Math.max(2, spec.numCycles ?? 4);
+  const cycleLen = Math.max(4, Math.min(6, Math.round(spec.cycleLen || 4)));
+  const bpm = Math.max(24, Math.min(100, spec.bpm || 46));
+  const beatSec = 60 / bpm;
+  const loopDurationSec = numCycles * cycleLen * beatSec;
+  const loopSamples = Math.max(2400, Math.round(loopDurationSec * sampleRate));
+
+  const dryL = new Float32Array(loopSamples);
+  const dryR = new Float32Array(loopSamples);
+  const cache = spec.stringCache ?? new Map<string, { pcm: Float32Array; baseHz: number }>();
+  const jawBucket = Math.round(spec.jawari * 20);
+  const roles: Array<'first' | 'sa1' | 'sa2' | 'kharaj'> = ['first', 'sa1', 'sa2', 'kharaj'];
+
+  const getCachedString = (strIdx: number, targetHz: number): { pcm: Float32Array; baseHz: number } => {
+    const role = roles[strIdx] ?? 'sa1';
+    const semiBucket = Math.round(12 * Math.log2(targetHz / 110));
+    const bucketHz = 110 * Math.pow(2, semiBucket / 12);
+    const key = `${role}:${semiBucket}:${jawBucket}:${spec.voicing}`;
+    let entry = cache.get(key);
+    if (!entry) {
+      if (cache.size > 36) {
+        const oldest = cache.keys().next().value;
+        if (oldest) cache.delete(oldest);
+      }
+      const pcm = synthesizeMirajStringPCM({
+        freqHz: bucketHz,
+        sampleRate,
+        stringRole: role,
+        jawari: spec.jawari,
+        voicing: spec.voicing,
+      });
+      entry = { pcm, baseHz: bucketHz };
+      cache.set(key, entry);
+    }
+    return entry;
+  };
+
+  const mixPluckCircular = (
+    pcm: Float32Array,
+    rate: number,
+    startSec: number,
+    pan: number,
+    vel: number
+  ): void => {
+    const srcLen = pcm.length;
+    if (srcLen < 2 || rate <= 0) return;
+    const outSamples = Math.floor((srcLen - 1) / rate);
+    const angle = ((pan + 1) * Math.PI) / 4;
+    const gL = Math.cos(angle) * vel;
+    const gR = Math.sin(angle) * vel;
+
+    let writeIdx = Math.round(startSec * sampleRate) % loopSamples;
+    if (writeIdx < 0) writeIdx += loopSamples;
+
+    let srcPos = 0;
+    for (let i = 0; i < outSamples; i++) {
+      const i0 = srcPos | 0;
+      const frac = srcPos - i0;
+      const sample = pcm[i0] + frac * (pcm[i0 + 1] - pcm[i0]);
+      dryL[writeIdx] += sample * gL;
+      dryR[writeIdx] += sample * gR;
+      writeIdx++;
+      if (writeIdx === loopSamples) writeIdx = 0;
+      srcPos += rate;
+    }
+  };
+
+  const pluckEvents: CircularMirajPluckEvent[] = [];
+  const totalSlots = numCycles * cycleLen;
+
+  for (let c = 0; c < numCycles; c++) {
+    for (let slot = 0; slot < cycleLen; slot++) {
+      if (slot >= 4) continue;
+      const seqIdx = c * cycleLen + slot;
+
+      // Primary / Left Tanpura with organic human fingertip micro-timing (+/-11 ms)
+      const jitterL = 0.011 * Math.sin((seqIdx + 1) * 2.399963);
+      const velL = 0.968 + 0.032 * Math.cos((seqIdx + 2) * 1.913);
+      let tL = seqIdx * beatSec + jitterL;
+      tL = ((tL % loopDurationSec) + loopDurationSec) % loopDurationSec;
+
+      const freqL = spec.stringFreqsL[slot];
+      const strL = getCachedString(slot, freqL);
+      mixPluckCircular(strL.pcm, freqL / strL.baseHz, tL, spec.jodiEnabled ? -0.32 : 0, velL);
+      pluckEvents.push({ timeSec: tL, side: 'L', stringIndex: slot });
+
+      // Optional Second (Jodi) Tanpura with periodic gentle drift so loop boundary stays C-infinity seamless
+      if (spec.jodiEnabled) {
+        const freqsR = spec.stringFreqsR ?? spec.stringFreqsL;
+        const periodicDrift = 0.14 * beatSec * Math.sin((2 * Math.PI * seqIdx) / totalSlots);
+        const jitterR = 0.011 * Math.cos((seqIdx + 3) * 2.137);
+        const velR = 0.964 + 0.034 * Math.sin((seqIdx + 5) * 1.731);
+        let tR = seqIdx * beatSec + 0.34 * beatSec + periodicDrift + jitterR;
+        tR = ((tR % loopDurationSec) + loopDurationSec) % loopDurationSec;
+
+        const freqR = freqsR[slot];
+        const strR = getCachedString(slot, freqR);
+        mixPluckCircular(strR.pcm, freqR / strR.baseHz, tR, 0.32, velR);
+        pluckEvents.push({ timeSec: tR, side: 'R', stringIndex: slot });
+      }
+    }
+  }
+
+  pluckEvents.sort((a, b) => a.timeSec - b.timeSec);
+
+  // Circular stereo wooden practice-room ambience (84% dry + 22% warm wooden early reflections & low-passed room air)
+  const outL = new Float32Array(loopSamples);
+  const outR = new Float32Array(loopSamples);
+  const tapsL = [
+    Math.round(0.0113 * sampleRate),
+    Math.round(0.0187 * sampleRate),
+    Math.round(0.0283 * sampleRate),
+    Math.round(0.0419 * sampleRate),
+    Math.round(0.0587 * sampleRate),
+  ];
+  const tapsR = [
+    Math.round(0.0131 * sampleRate),
+    Math.round(0.0213 * sampleRate),
+    Math.round(0.0317 * sampleRate),
+    Math.round(0.0461 * sampleRate),
+    Math.round(0.0631 * sampleRate),
+  ];
+  const tapGains = [0.34, 0.26, 0.19, 0.14, 0.10];
+
+  const combDelayL = Math.min(loopSamples - 1, Math.round(0.0833 * sampleRate));
+  const combDelayR = Math.min(loopSamples - 1, Math.round(0.0977 * sampleRate));
+  const combBufL = new Float32Array(combDelayL);
+  const combBufR = new Float32Array(combDelayR);
+  let combIdxL = 0;
+  let combIdxR = 0;
+  let lpStateL = 0;
+  let lpStateR = 0;
+
+  // Warm up recursive wooden-room comb filter on final 0.75s of circular loop so sample 0 matches sample N-1 seamlessly
+  const warmupCount = Math.min(loopSamples, Math.round(0.75 * sampleRate));
+  for (let w = loopSamples - warmupCount; w < loopSamples; w++) {
+    const dL = combBufL[combIdxL];
+    const dR = combBufR[combIdxR];
+    lpStateL += 0.44 * (dL - lpStateL);
+    lpStateR += 0.44 * (dR - lpStateR);
+    combBufL[combIdxL] = dryL[w] + lpStateL * 0.42;
+    combBufR[combIdxR] = dryR[w] + lpStateR * 0.42;
+    combIdxL = (combIdxL + 1) % combDelayL;
+    combIdxR = (combIdxR + 1) % combDelayR;
+  }
+
+  for (let i = 0; i < loopSamples; i++) {
+    let earlyL = 0;
+    let earlyR = 0;
+    for (let t = 0; t < 5; t++) {
+      let rL = i - tapsL[t];
+      if (rL < 0) rL += loopSamples;
+      let rR = i - tapsR[t];
+      if (rR < 0) rR += loopSamples;
+      const g = tapGains[t];
+      earlyL += (dryL[rL] * 0.78 + dryR[rR] * 0.22) * g;
+      earlyR += (dryR[rR] * 0.78 + dryL[rL] * 0.22) * g;
+    }
+
+    const tailL = combBufL[combIdxL];
+    const tailR = combBufR[combIdxR];
+    lpStateL += 0.44 * (tailL - lpStateL);
+    lpStateR += 0.44 * (tailR - lpStateR);
+    combBufL[combIdxL] = dryL[i] + lpStateL * 0.42;
+    combBufR[combIdxR] = dryR[i] + lpStateR * 0.42;
+    combIdxL++;
+    if (combIdxL === combDelayL) combIdxL = 0;
+    combIdxR++;
+    if (combIdxR === combDelayR) combIdxR = 0;
+
+    outL[i] = dryL[i] * 0.84 + (earlyL + lpStateL * 0.36) * 0.22;
+    outR[i] = dryR[i] * 0.84 + (earlyR + lpStateR * 0.36) * 0.22;
+  }
+
+  return {
+    left: outL,
+    right: outR,
+    sampleRate,
+    loopDurationSec,
+    pluckEvents,
+  };
+}
+
+/**
+ * Encodes stereo Float32 PCM arrays into a 16-bit PCM RIFF WAVE byte array with soft-knee limiting.
+ */
+export function encodeStereoInt16WAV(
+  left: Float32Array,
+  right: Float32Array,
+  sampleRate: number,
+  gainScalar = 0.88
+): Uint8Array {
+  const numFrames = Math.min(left.length, right.length);
+  const dataBytes = numFrames * 4;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // Linear PCM
+  view.setUint16(22, 2, true); // Stereo (2 channels)
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4, true); // byteRate
+  view.setUint16(32, 4, true); // blockAlign
+  view.setUint16(34, 16, true); // bitsPerSample
+  writeAscii(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  const softLimit = (val: number): number => {
+    const ax = Math.abs(val);
+    if (ax <= 0.82) return val;
+    const compressed = 0.82 + 0.17 * Math.tanh((ax - 0.82) / 0.17);
+    return val < 0 ? -compressed : compressed;
+  };
+
+  const out16 = new Int16Array(buffer, 44, numFrames * 2);
+  let p = 0;
+  for (let i = 0; i < numFrames; i++) {
+    const sL = softLimit(left[i] * gainScalar);
+    const sR = softLimit(right[i] * gainScalar);
+    out16[p++] = Math.max(-32767, Math.min(32767, (sL * 32767) | 0));
+    out16[p++] = Math.max(-32767, Math.min(32767, (sR * 32767) | 0));
+  }
+
+  return new Uint8Array(buffer);
+}
+

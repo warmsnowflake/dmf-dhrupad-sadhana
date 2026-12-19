@@ -169,14 +169,39 @@ function swaraHz(key, octOffset = 0, customSa = null) {
   return sa * Math.pow(2, (swaraCents(key) / 1200) + octOffset);
 }
 
-function initAudio() {
+function enforcePlaybackAudioSession() {
   if (navigator.audioSession && !isMicOn) {
     try { navigator.audioSession.type = 'playback'; } catch (_) {}
   }
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+}
+
+function initAudio() {
+  enforcePlaybackAudioSession();
+  if (ctx) {
+    if (ctx.state === 'closed') {
+      ctx = null;
+    } else {
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+        ctx.resume().catch(() => {});
+      }
+      return;
+    }
+  }
   const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
   ctx = new AC();
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+    ctx.resume().catch(() => {});
+  }
+  ctx.onstatechange = () => {
+    if (!ctx) return;
+    if (
+      (isPlaying || isPakhawajOn || isChhandSyncPlaying || isGamakPulseOn || activeKharajId) &&
+      (ctx.state === 'suspended' || ctx.state === 'interrupted')
+    ) {
+      ctx.resume().catch(() => {});
+    }
+  };
 
   masterBus = ctx.createGain();
   masterBus.gain.value = 0.92;
@@ -217,13 +242,73 @@ function initAudio() {
   updateVolumes();
 }
 
+function rebuildWebAudioContext() {
+  const savedKharaj = activeKharajStep;
+  const wasGamakOn = isGamakPulseOn;
+  if (wasGamakOn) {
+    try { if (activeGamakOsc) activeGamakOsc.stop(); } catch (_) {}
+    activeGamakOsc = null; activeGamakFilter = null; activeGamakGain = null;
+  }
+  if (activeKharajOsc) {
+    try { activeKharajOsc.stop(); } catch (_) {}
+    activeKharajOsc = null; activeKharajFilter = null; activeKharajGain = null;
+  }
+  if (ctx) {
+    try { ctx.close().catch(() => {}); } catch (_) {}
+  }
+  ctx = null;
+  masterBus = null; tanpuraGain = null; pakhawajGain = null; recDest = null;
+  mirajBufferCache.clear();
+  initAudio();
+  if (!ctx) return;
+  nextMatraTime = ctx.currentTime + 0.05;
+  if (savedKharaj && activeKharajId) {
+    activeKharajId = null;
+    toggleKharajReferenceTone(savedKharaj);
+  }
+  if (wasGamakOn) {
+    isGamakPulseOn = false;
+    toggleGamakPulse();
+  }
+}
+
+function verifyOrRebuildAudioContext(fromUserGesture = false) {
+  enforcePlaybackAudioSession();
+  const needsWebAudio = isPakhawajOn || isChhandSyncPlaying || isGamakPulseOn || Boolean(activeKharajId) || isRecording;
+  if (!ctx) {
+    if (needsWebAudio) initAudio();
+    return;
+  }
+  if (ctx.state === 'closed') {
+    rebuildWebAudioContext();
+    return;
+  }
+  if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+    ctx.resume().catch(() => {});
+  }
+  if (needsWebAudio || isPlaying) {
+    const snap = ctx;
+    const t0 = snap.currentTime;
+    setTimeout(() => {
+      if (ctx !== snap) return;
+      const clockFrozen = snap.state === 'running' && Math.abs(snap.currentTime - t0) < 0.001;
+      if (snap.state === 'closed' || clockFrozen || (fromUserGesture && needsWebAudio && snap.state !== 'running')) {
+        rebuildWebAudioContext();
+      } else if (needsWebAudio && (snap.state === 'suspended' || snap.state === 'interrupted')) {
+        snap.resume().catch(() => {});
+      }
+    }, 230);
+  }
+}
+
 function updateVolumes() {
-  const tv = document.getElementById('rngTanpuraVol').value;
-  const pv = document.getElementById('rngPakhawajVol').value;
+  const tv = parseFloat(document.getElementById('rngTanpuraVol').value);
+  const pv = parseFloat(document.getElementById('rngPakhawajVol').value);
   document.getElementById('lblTanpuraVol').textContent = tv + '%';
   document.getElementById('lblPakhawajVol').textContent = pv + '%';
   if (tanpuraGain && ctx) tanpuraGain.gain.setTargetAtTime((tv / 100) * 0.88, ctx.currentTime, 0.04);
   if (pakhawajGain && ctx) pakhawajGain.gain.setTargetAtTime((pv / 100) * 0.85, ctx.currentTime, 0.04);
+  if (typeof syncBgTanpuraVolume === 'function') syncBgTanpuraVolume();
 }
 
 // Swar Mandal pluck
@@ -460,62 +545,506 @@ function buildMirajRoomImpulseBuffer(audioCtx) {
   return buf;
 }
 
-function stringFreq(strIdx, isRight) {
+function stringFreq(strIdx, isRight, customSa = null) {
   const s1L = document.getElementById('selStr1').value;
   const s1RMode = document.getElementById('selStr1R').value;
   const oct = (isRight && s1RMode === 'SaOct') ? 1 : 0;
   const mapKey = { Pa: 'Pa', Ma: 'M1', Ni: 'N1', ni: 'n1', Dha: 'D2', Sa: 'Sa' };
   if (strIdx === 0) {
     const chosen = (isRight && s1RMode !== 'same' && s1RMode !== 'SaOct') ? s1RMode : s1L;
-    return swaraHz(mapKey[chosen] || 'Pa', -1 + oct);
+    return swaraHz(mapKey[chosen] || 'Pa', -1 + oct, customSa);
   }
-  if (strIdx === 1) return swaraHz('Sa', 0 + oct);
-  if (strIdx === 2) return swaraHz('Sa', 0 + oct);
-  return swaraHz('Sa', -1 + oct);
+  if (strIdx === 1) return swaraHz('Sa', 0 + oct, customSa);
+  if (strIdx === 2) return swaraHz('Sa', 0 + oct, customSa);
+  return swaraHz('Sa', -1 + oct, customSa);
 }
 
-function getOrBuildMirajStringBuffer(strIdx, targetHz) {
+// Pure-JS cached Miraj string PCM (zero AudioContext dependency so background/Bluetooth audio never dies)
+const mirajPcmCache = new Map();
+const SUPPORTS_MEDIA_ELEMENT_VOLUME = (() => {
+  try {
+    const probe = new Audio();
+    probe.volume = 0.42;
+    return Math.abs(probe.volume - 0.42) < 0.08;
+  } catch (_) {
+    return true;
+  }
+})();
+
+let bgLoopBlobUrl = null;
+let bgLoopSignature = '';
+let bgLoopBaseSaHz = 130.81;
+let bgLoopDurationSec = 0;
+let bgLoopPluckEvents = [];
+let bgLoopCachedLeft = null;
+let bgLoopCachedRight = null;
+let bgLoopSampleRate = MIRAJ_RENDER_SR;
+let bgLastUiCursorSec = -1;
+let bgRefreshDebounceTimer = null;
+let bgIosVolDebounceTimer = null;
+let userStoppedTanpuraIntentionally = true;
+let tanpuraWasInterrupted = false;
+let recTanpuraSourceNode = null;
+let bgAudioEventsBound = false;
+
+function getBgTanpuraAudioEl() {
+  let el = document.getElementById('bgTanpuraAudio');
+  if (!el) {
+    el = document.createElement('audio');
+    el.id = 'bgTanpuraAudio';
+    el.style.display = 'none';
+    document.body.appendChild(el);
+  }
+  el.loop = true;
+  el.preload = 'auto';
+  el.setAttribute('playsinline', '');
+  el.setAttribute('webkit-playsinline', '');
+  el.preservesPitch = false;
+  el.mozPreservesPitch = false;
+  el.webkitPreservesPitch = false;
+
+  if (!bgAudioEventsBound) {
+    bgAudioEventsBound = true;
+    el.addEventListener('playing', () => {
+      if (tanpuraWasInterrupted) {
+        tanpuraWasInterrupted = false;
+        refreshTanpuraStatusNote();
+      }
+      if ('mediaSession' in navigator) {
+        try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
+      }
+    });
+    el.addEventListener('pause', () => {
+      if (isPlaying && !userStoppedTanpuraIntentionally && document.getElementById('chkTanpura')?.checked) {
+        tanpuraWasInterrupted = true;
+        setTanpuraStatusText('Bluetooth / system audio route switched — auto-resuming Tanpura… (tap anywhere if paused)', true);
+        [80, 360, 1100, 2400].forEach((ms) => {
+          setTimeout(() => {
+            if (isPlaying && !userStoppedTanpuraIntentionally && el.paused && document.getElementById('chkTanpura')?.checked) {
+              enforcePlaybackAudioSession();
+              el.play().catch(() => {});
+            }
+          }, ms);
+        });
+      }
+    });
+    el.addEventListener('stalled', () => {
+      if (isPlaying && !userStoppedTanpuraIntentionally) {
+        el.play().catch(() => {});
+      }
+    });
+    el.addEventListener('error', () => {
+      if (isPlaying && !userStoppedTanpuraIntentionally) {
+        bgLoopSignature = '';
+        syncBackgroundTanpuraAudio(true);
+      }
+    });
+  }
+  return el;
+}
+
+function getOrBuildMirajStringPCM(strIdx, targetHz, jawariAmt, voicing) {
   const role = strIdx === 0 ? 'first' : (strIdx === 1 ? 'sa1' : (strIdx === 2 ? 'sa2' : 'kharaj'));
-  const jawariAmt = parseFloat(document.getElementById('rngJawari').value) / 100;
   const jawBucket = Math.round(jawariAmt * 20);
-  const voicing = MIRAJ_VOICING_CONFIGS[tanpuraSourceMode] ? tanpuraSourceMode : 'meditative';
-  // Cache per semitone so continuous +/-50 cent fine-tuning adjusts playbackRate instantaneously!
   const semiBucket = Math.round(12 * Math.log2(targetHz / 110));
   const bucketHz = 110 * Math.pow(2, semiBucket / 12);
   const key = `${role}:${semiBucket}:${jawBucket}:${voicing}`;
 
-  let entry = mirajBufferCache.get(key);
+  let entry = mirajPcmCache.get(key);
   if (!entry) {
-    if (mirajBufferCache.size > 36) {
-      const firstKey = mirajBufferCache.keys().next().value;
-      if (firstKey) mirajBufferCache.delete(firstKey);
+    if (mirajPcmCache.size > 36) {
+      const oldest = mirajPcmCache.keys().next().value;
+      if (oldest) mirajPcmCache.delete(oldest);
     }
     const pcm = synthesizeMirajStringPCM(bucketHz, MIRAJ_RENDER_SR, role, jawariAmt, voicing);
-    const buf = ctx.createBuffer(1, pcm.length, MIRAJ_RENDER_SR);
-    buf.getChannelData(0).set(pcm);
-    entry = { buf, baseHz: bucketHz };
-    mirajBufferCache.set(key, entry);
+    entry = { pcm, baseHz: bucketHz };
+    mirajPcmCache.set(key, entry);
   }
   return entry;
 }
 
-function pluckString(strIdx, freq, time, panVal) {
-  if (!ctx) return;
-  const entry = getOrBuildMirajStringBuffer(strIdx, freq);
-  const src = ctx.createBufferSource();
-  src.buffer = entry.buf;
-  src.playbackRate.setValueAtTime(freq / entry.baseHz, time);
+function encodeStereoInt16WAV(left, right, sampleRate, gainScalar = 0.88) {
+  const numFrames = Math.min(left.length, right.length);
+  const dataBytes = numFrames * 4;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const writeAscii = (off, s) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, 'data');
+  view.setUint32(40, dataBytes, true);
 
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.965 + Math.random() * 0.07, time);
+  const out16 = new Int16Array(buffer, 44, numFrames * 2);
+  let p = 0;
+  for (let i = 0; i < numFrames; i++) {
+    let sL = left[i] * gainScalar;
+    let sR = right[i] * gainScalar;
+    const aL = Math.abs(sL);
+    if (aL > 0.82) sL = (sL < 0 ? -1 : 1) * (0.82 + 0.17 * Math.tanh((aL - 0.82) / 0.17));
+    const aR = Math.abs(sR);
+    if (aR > 0.82) sR = (sR < 0 ? -1 : 1) * (0.82 + 0.17 * Math.tanh((aR - 0.82) / 0.17));
+    out16[p++] = Math.max(-32767, Math.min(32767, (sL * 32767) | 0));
+    out16[p++] = Math.max(-32767, Math.min(32767, (sR * 32767) | 0));
+  }
+  return new Uint8Array(buffer);
+}
 
-  const panner = ctx.createStereoPanner();
-  panner.pan.setValueAtTime(panVal, time);
+function renderCircularMirajLoopBuffer(baseSa) {
+  const jodiOn = document.getElementById('chkJodi').checked;
+  const bpm = Math.max(28, Math.min(92, parseFloat(document.getElementById('rngTanpuraTempo').value) || 46));
+  const cycleLen = Math.max(4, Math.min(6, parseInt(document.getElementById('selPluckCycle').value, 10) || 5));
+  const jawariAmt = parseFloat(document.getElementById('rngJawari').value) / 100;
+  const voicing = MIRAJ_VOICING_CONFIGS[tanpuraSourceMode] ? tanpuraSourceMode : 'meditative';
 
-  src.connect(g);
-  g.connect(panner);
-  panner.connect(tanpuraGain);
-  src.start(time);
+  const numCycles = 4;
+  const beatSec = 60 / bpm;
+  const loopDurationSec = numCycles * cycleLen * beatSec;
+  const loopSamples = Math.max(2400, Math.round(loopDurationSec * MIRAJ_RENDER_SR));
+
+  const dryL = new Float32Array(loopSamples);
+  const dryR = new Float32Array(loopSamples);
+  const freqsL = [0, 1, 2, 3].map((i) => stringFreq(i, false, baseSa));
+  const freqsR = [0, 1, 2, 3].map((i) => stringFreq(i, true, baseSa));
+
+  const mixPluckCircular = (pcm, rate, startSec, pan, vel) => {
+    const srcLen = pcm.length;
+    if (srcLen < 2 || rate <= 0) return;
+    const outSamples = Math.floor((srcLen - 1) / rate);
+    const angle = ((pan + 1) * Math.PI) / 4;
+    const gL = Math.cos(angle) * vel;
+    const gR = Math.sin(angle) * vel;
+    let wIdx = Math.round(startSec * MIRAJ_RENDER_SR) % loopSamples;
+    if (wIdx < 0) wIdx += loopSamples;
+    let srcPos = 0;
+    for (let i = 0; i < outSamples; i++) {
+      const i0 = srcPos | 0;
+      const frac = srcPos - i0;
+      const s = pcm[i0] + frac * (pcm[i0 + 1] - pcm[i0]);
+      dryL[wIdx] += s * gL;
+      dryR[wIdx] += s * gR;
+      wIdx++;
+      if (wIdx === loopSamples) wIdx = 0;
+      srcPos += rate;
+    }
+  };
+
+  const pluckEvents = [];
+  const totalSlots = numCycles * cycleLen;
+  for (let c = 0; c < numCycles; c++) {
+    for (let slot = 0; slot < cycleLen; slot++) {
+      if (slot >= 4) continue;
+      const seqIdx = c * cycleLen + slot;
+      const jitterL = 0.011 * Math.sin((seqIdx + 1) * 2.399963);
+      const velL = 0.968 + 0.032 * Math.cos((seqIdx + 2) * 1.913);
+      let tL = ((seqIdx * beatSec + jitterL) % loopDurationSec + loopDurationSec) % loopDurationSec;
+      const strL = getOrBuildMirajStringPCM(slot, freqsL[slot], jawariAmt, voicing);
+      mixPluckCircular(strL.pcm, freqsL[slot] / strL.baseHz, tL, jodiOn ? -0.32 : 0, velL);
+      pluckEvents.push({ timeSec: tL, side: 'L', strIdx: slot });
+
+      if (jodiOn) {
+        const periodicDrift = 0.14 * beatSec * Math.sin((2 * Math.PI * seqIdx) / totalSlots);
+        const jitterR = 0.011 * Math.cos((seqIdx + 3) * 2.137);
+        const velR = 0.964 + 0.034 * Math.sin((seqIdx + 5) * 1.731);
+        let tR = ((seqIdx * beatSec + 0.34 * beatSec + periodicDrift + jitterR) % loopDurationSec + loopDurationSec) % loopDurationSec;
+        const strR = getOrBuildMirajStringPCM(slot, freqsR[slot], jawariAmt, voicing);
+        mixPluckCircular(strR.pcm, freqsR[slot] / strR.baseHz, tR, 0.32, velR);
+        pluckEvents.push({ timeSec: tR, side: 'R', strIdx: slot });
+      }
+    }
+  }
+  pluckEvents.sort((a, b) => a.timeSec - b.timeSec);
+
+  // Circular stereo wooden practice-room ambience (84% dry + 22% warm wooden early reflections & low-passed room air)
+  const outL = new Float32Array(loopSamples);
+  const outR = new Float32Array(loopSamples);
+  const tapsL = [0.0113, 0.0187, 0.0283, 0.0419, 0.0587].map((t) => Math.round(t * MIRAJ_RENDER_SR));
+  const tapsR = [0.0131, 0.0213, 0.0317, 0.0461, 0.0631].map((t) => Math.round(t * MIRAJ_RENDER_SR));
+  const tapGains = [0.34, 0.26, 0.19, 0.14, 0.10];
+
+  const combDelayL = Math.min(loopSamples - 1, Math.round(0.0833 * MIRAJ_RENDER_SR));
+  const combDelayR = Math.min(loopSamples - 1, Math.round(0.0977 * MIRAJ_RENDER_SR));
+  const combBufL = new Float32Array(combDelayL);
+  const combBufR = new Float32Array(combDelayR);
+  let combIdxL = 0, combIdxR = 0, lpL = 0, lpR = 0;
+
+  const warmup = Math.min(loopSamples, Math.round(0.75 * MIRAJ_RENDER_SR));
+  for (let w = loopSamples - warmup; w < loopSamples; w++) {
+    lpL += 0.44 * (combBufL[combIdxL] - lpL);
+    lpR += 0.44 * (combBufR[combIdxR] - lpR);
+    combBufL[combIdxL] = dryL[w] + lpL * 0.42;
+    combBufR[combIdxR] = dryR[w] + lpR * 0.42;
+    combIdxL = (combIdxL + 1) % combDelayL;
+    combIdxR = (combIdxR + 1) % combDelayR;
+  }
+
+  for (let i = 0; i < loopSamples; i++) {
+    let eL = 0, eR = 0;
+    for (let t = 0; t < 5; t++) {
+      let rL = i - tapsL[t]; if (rL < 0) rL += loopSamples;
+      let rR = i - tapsR[t]; if (rR < 0) rR += loopSamples;
+      const g = tapGains[t];
+      eL += (dryL[rL] * 0.78 + dryR[rR] * 0.22) * g;
+      eR += (dryR[rR] * 0.78 + dryL[rL] * 0.22) * g;
+    }
+    lpL += 0.44 * (combBufL[combIdxL] - lpL);
+    lpR += 0.44 * (combBufR[combIdxR] - lpR);
+    combBufL[combIdxL] = dryL[i] + lpL * 0.42;
+    combBufR[combIdxR] = dryR[i] + lpR * 0.42;
+    if (++combIdxL === combDelayL) combIdxL = 0;
+    if (++combIdxR === combDelayR) combIdxR = 0;
+    outL[i] = dryL[i] * 0.84 + (eL + lpL * 0.36) * 0.22;
+    outR[i] = dryR[i] * 0.84 + (eR + lpR * 0.36) * 0.22;
+  }
+
+  return {
+    left: outL,
+    right: outR,
+    sampleRate: MIRAJ_RENDER_SR,
+    loopDurationSec,
+    baseSaHz: baseSa,
+    pluckEvents
+  };
+}
+
+function renderCircularCustomAudioLoop() {
+  const buf = customTanpuraBuffer;
+  const sr = buf.sampleRate;
+  const total = buf.length;
+  const ch0 = buf.getChannelData(0);
+  const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
+  const trimSamples = total > sr * 8 ? Math.floor(sr * 0.4) : 0;
+  const usable = Math.max(Math.floor(sr * 1.5), total - trimSamples * 2);
+  const xfade = Math.min(Math.floor(sr * 1.8), Math.floor(usable * 0.25));
+  const loopLen = Math.max(1024, usable - xfade);
+  const outL = new Float32Array(loopLen);
+  const outR = new Float32Array(loopLen);
+
+  for (let i = 0; i < loopLen; i++) {
+    if (i < xfade) {
+      const theta = (i / xfade) * (Math.PI * 0.5);
+      const fadeIn = Math.sin(theta);
+      const fadeOut = Math.cos(theta);
+      const idxHead = trimSamples + i;
+      const idxTail = trimSamples + loopLen + i;
+      outL[i] = ch0[idxHead] * fadeIn + ch0[idxTail] * fadeOut;
+      outR[i] = ch1[idxHead] * fadeIn + ch1[idxTail] * fadeOut;
+    } else {
+      const idx = trimSamples + i;
+      outL[i] = ch0[idx];
+      outR[i] = ch1[idx];
+    }
+  }
+  return {
+    left: outL,
+    right: outR,
+    sampleRate: sr,
+    loopDurationSec: loopLen / sr,
+    baseSaHz: customTanpuraBaseSaHz || 130.81,
+    pluckEvents: []
+  };
+}
+
+function computeBgTanpuraLoopSignature() {
+  if (tanpuraSourceMode === 'audio_file' && customTanpuraBuffer) {
+    return `file|${customTanpuraTitle}|${customTanpuraBuffer.length}|${customTanpuraBaseSaHz.toFixed(2)}`;
+  }
+  const baseSa = parseFloat(document.getElementById('selSa').value) || 130.81;
+  const s1L = document.getElementById('selStr1').value;
+  const s1R = document.getElementById('selStr1R').value;
+  const jodi = document.getElementById('chkJodi').checked ? '1' : '0';
+  const cyc = document.getElementById('selPluckCycle').value;
+  const bpm = Math.round(parseFloat(document.getElementById('rngTanpuraTempo').value) || 46);
+  const jaw = Math.round((parseFloat(document.getElementById('rngJawari').value) || 62) / 2);
+  return `miraj|${tanpuraSourceMode}|${baseSa.toFixed(2)}|${temperament}|${s1L}|${s1R}|${jodi}|${cyc}|${bpm}|${jaw}`;
+}
+
+function syncTanpuraMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    if (typeof MediaMetadata !== 'undefined') {
+      const saLabel = document.getElementById('selSa')?.selectedOptions?.[0]?.textContent || `${getSaHz().toFixed(1)} Hz`;
+      const s1 = document.getElementById('selStr1')?.value || 'Pa';
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: `Miraj Tanpura • ${saLabel} (${s1}–Sa–Sa–Sạ)`,
+        artist: 'Guru Mukund Dev Sahoo • DMF Dhrupad Sadhana',
+        album: 'Padma Shri Gundecha Brothers Lineage',
+        artwork: [
+          { src: './icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: './icon-512.png', sizes: '512x512', type: 'image/png' }
+        ]
+      });
+    }
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    navigator.mediaSession.setActionHandler('play', () => {
+      if (!isPlaying) toggleMasterPlay();
+      else healAudioPipeline(true);
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (isPlaying) toggleMasterPlay();
+    });
+    navigator.mediaSession.setActionHandler('stop', () => {
+      if (isPlaying) toggleMasterPlay();
+    });
+  } catch (_) {}
+}
+
+function syncRecorderTanpuraMirror() {
+  if (recTanpuraSourceNode) {
+    try { recTanpuraSourceNode.stop(); } catch (_) {}
+    try { recTanpuraSourceNode.disconnect(); } catch (_) {}
+    recTanpuraSourceNode = null;
+  }
+  if (!isRecording || !isPlaying || !ctx || !recDest || !bgLoopCachedLeft || !document.getElementById('chkTanpura')?.checked) {
+    return;
+  }
+  try {
+    const buf = ctx.createBuffer(2, bgLoopCachedLeft.length, bgLoopSampleRate);
+    buf.getChannelData(0).set(bgLoopCachedLeft);
+    buf.getChannelData(1).set(bgLoopCachedRight);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.playbackRate.value = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+    const g = ctx.createGain();
+    const tv = parseFloat(document.getElementById('rngTanpuraVol').value) || 78;
+    g.gain.value = (tv / 100) * 0.88;
+    src.connect(g);
+    g.connect(recDest);
+    src.start();
+    recTanpuraSourceNode = src;
+  } catch (_) {}
+}
+
+function applyBgWavBlobToAudioEl(el, gainScalar, preserveCurrentTime = false) {
+  if (!bgLoopCachedLeft || !bgLoopCachedRight) return;
+  const resumeAt = preserveCurrentTime && bgLoopDurationSec > 0 ? (el.currentTime % bgLoopDurationSec) : 0;
+  const wavBytes = encodeStereoInt16WAV(bgLoopCachedLeft, bgLoopCachedRight, bgLoopSampleRate, gainScalar);
+  const prevUrl = bgLoopBlobUrl;
+  bgLoopBlobUrl = URL.createObjectURL(new Blob([wavBytes], { type: 'audio/wav' }));
+  el.src = bgLoopBlobUrl;
+  el.loop = true;
+  el.preservesPitch = false;
+  el.mozPreservesPitch = false;
+  el.webkitPreservesPitch = false;
+  el.playbackRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+  if (resumeAt > 0.05) {
+    try { el.currentTime = resumeAt; } catch (_) {}
+  }
+  if (prevUrl) {
+    setTimeout(() => URL.revokeObjectURL(prevUrl), 1800);
+  }
+}
+
+function syncBgTanpuraVolume() {
+  const el = document.getElementById('bgTanpuraAudio');
+  if (!el) return;
+  const enabled = document.getElementById('chkTanpura')?.checked !== false;
+  const tv = parseFloat(document.getElementById('rngTanpuraVol')?.value || '78');
+  const volNorm = Math.max(0, Math.min(1, (tv / 100) * 0.92));
+  el.muted = !enabled || tv <= 0;
+  if (SUPPORTS_MEDIA_ELEMENT_VOLUME) {
+    el.volume = volNorm;
+  } else if (isPlaying && bgLoopCachedLeft) {
+    // iOS Safari ignores HTMLAudioElement.volume; fast 2.5ms Int16 WAV gain re-encode preserves volume control
+    if (bgIosVolDebounceTimer) clearTimeout(bgIosVolDebounceTimer);
+    bgIosVolDebounceTimer = setTimeout(() => {
+      if (!isPlaying || !bgLoopCachedLeft) return;
+      applyBgWavBlobToAudioEl(el, Math.max(0.02, volNorm), true);
+      if (enabled) el.play().catch(() => {});
+    }, 110);
+  }
+}
+
+function syncBackgroundTanpuraAudio(forcePlay = false) {
+  const el = getBgTanpuraAudioEl();
+  const enabled = document.getElementById('chkTanpura')?.checked !== false;
+
+  if (!isPlaying) {
+    if (!el.paused) el.pause();
+    syncTanpuraMediaSession();
+    syncRecorderTanpuraMirror();
+    return;
+  }
+
+  if (tanpuraSourceMode === 'audio_file' && !customTanpuraBuffer) {
+    if (!el.paused) el.pause();
+    refreshTanpuraStatusNote();
+    return;
+  }
+
+  enforcePlaybackAudioSession();
+  const sig = computeBgTanpuraLoopSignature();
+  const tv = parseFloat(document.getElementById('rngTanpuraVol')?.value || '78');
+  const volNorm = Math.max(0, Math.min(1, (tv / 100) * 0.92));
+
+  if (sig !== bgLoopSignature || !bgLoopBlobUrl || !bgLoopCachedLeft) {
+    const baseSa = parseFloat(document.getElementById('selSa').value) || 130.81;
+    const rendered =
+      tanpuraSourceMode === 'audio_file' && customTanpuraBuffer
+        ? renderCircularCustomAudioLoop()
+        : renderCircularMirajLoopBuffer(baseSa);
+
+    bgLoopCachedLeft = rendered.left;
+    bgLoopCachedRight = rendered.right;
+    bgLoopSampleRate = rendered.sampleRate;
+    bgLoopDurationSec = rendered.loopDurationSec;
+    bgLoopBaseSaHz = rendered.baseSaHz;
+    bgLoopPluckEvents = rendered.pluckEvents;
+    bgLoopSignature = sig;
+    bgLastUiCursorSec = -1;
+
+    const wavGain = SUPPORTS_MEDIA_ELEMENT_VOLUME ? 0.88 : Math.max(0.02, volNorm);
+    applyBgWavBlobToAudioEl(el, wavGain, false);
+  }
+
+  el.muted = !enabled || tv <= 0;
+  if (SUPPORTS_MEDIA_ELEMENT_VOLUME) el.volume = volNorm;
+  el.preservesPitch = false;
+  el.mozPreservesPitch = false;
+  el.webkitPreservesPitch = false;
+  el.playbackRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+
+  if (enabled && (forcePlay || el.paused)) {
+    el.play().catch(() => {});
+  } else if (!enabled && !el.paused) {
+    el.pause();
+  }
+
+  syncTanpuraMediaSession();
+  syncRecorderTanpuraMirror();
+}
+
+function scheduleBackgroundTanpuraRefresh(delayMs = 25) {
+  if (bgRefreshDebounceTimer) clearTimeout(bgRefreshDebounceTimer);
+  if (!isPlaying) return;
+  if (delayMs <= 0) {
+    syncBackgroundTanpuraAudio(true);
+    return;
+  }
+  bgRefreshDebounceTimer = setTimeout(() => {
+    if (isPlaying) syncBackgroundTanpuraAudio(true);
+  }, delayMs);
+}
+
+function onTanpuraParamChange() {
+  refreshTanpuraStatusNote();
+  scheduleBackgroundTanpuraRefresh(20);
+}
+
+function onTanpuraTempoInput(val) {
+  document.getElementById('lblTanpuraTempo').textContent = val + ' BPM';
+  scheduleBackgroundTanpuraRefresh(130);
 }
 
 function onJawariChange(val) {
@@ -523,7 +1052,10 @@ function onJawariChange(val) {
   if (jawariRebuildTimer) clearTimeout(jawariRebuildTimer);
   jawariRebuildTimer = setTimeout(() => {
     mirajBufferCache.clear();
-  }, 110);
+    mirajPcmCache.clear();
+    bgLoopSignature = '';
+    if (isPlaying) syncBackgroundTanpuraAudio(true);
+  }, 130);
 }
 
 function flashStringUI(side, strIdx, delayMs) {
@@ -543,6 +1075,7 @@ function setTanpuraStatusText(msg, isWarning = false) {
 }
 
 function refreshTanpuraStatusNote() {
+  if (tanpuraWasInterrupted && isPlaying) return;
   if (tanpuraSourceMode === 'audio_file') {
     if (customTanpuraBuffer) {
       const shiftC = Math.round(1200 * Math.log2(getSaHz() / customTanpuraBaseSaHz));
@@ -557,81 +1090,38 @@ function refreshTanpuraStatusNote() {
   setTanpuraStatusText(`${cfg.desc} • Tuned to ${getSaHz().toFixed(1)} Hz (${s1}–Sa–Sa–Sạ)`);
 }
 
-function stopCustomTanpuraLoop() {
-  if (customSampleTimer) {
-    clearTimeout(customSampleTimer);
-    customSampleTimer = null;
-  }
-  activeSampleNodes.forEach(({ src, gain }) => {
-    try {
-      if (ctx) gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04);
-      setTimeout(() => { try { src.stop(); } catch (_) {} }, 140);
-    } catch (_) {}
-  });
-  activeSampleNodes = [];
-}
-
 function syncCustomTanpuraPlaybackRate() {
-  if (!ctx || !activeSampleNodes.length) return;
-  const rate = Math.max(0.4, Math.min(2.5, getSaHz() / customTanpuraBaseSaHz));
-  activeSampleNodes.forEach(({ src }) => {
-    try { src.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.04); } catch (_) {}
-  });
+  const el = document.getElementById('bgTanpuraAudio');
+  if (el && isPlaying && bgLoopBaseSaHz > 0) {
+    el.preservesPitch = false;
+    el.mozPreservesPitch = false;
+    el.webkitPreservesPitch = false;
+    el.playbackRate = Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz));
+  }
+  if (recTanpuraSourceNode && ctx && bgLoopBaseSaHz > 0) {
+    try {
+      recTanpuraSourceNode.playbackRate.setTargetAtTime(
+        Math.max(0.4, Math.min(2.5, getSaHz() / bgLoopBaseSaHz)),
+        ctx.currentTime,
+        0.03
+      );
+    } catch (_) {}
+  }
   refreshTanpuraStatusNote();
 }
 
-function startCustomTanpuraLoop() {
-  stopCustomTanpuraLoop();
-  if (!ctx || !customTanpuraBuffer || !isPlaying || tanpuraSourceMode !== 'audio_file') return;
-  if (!document.getElementById('chkTanpura').checked) return;
-
-  const bufDur = customTanpuraBuffer.duration;
-  const trimIn = bufDur > 8 ? 0.6 : 0;
-  const playSpan = Math.max(1.5, bufDur > 8 ? bufDur - 1.2 : bufDur);
-  const fadeSec = Math.min(2.2, playSpan * 0.28);
-
-  const spawnGrain = () => {
-    if (!isPlaying || tanpuraSourceMode !== 'audio_file' || !ctx || !customTanpuraBuffer) return;
-    const rate = Math.max(0.4, Math.min(2.5, getSaHz() / customTanpuraBaseSaHz));
-    const wallSpanSec = playSpan / rate;
-    const wallFadeSec = fadeSec / rate;
-    const now = ctx.currentTime + 0.02;
-
-    const src = ctx.createBufferSource();
-    const g = ctx.createGain();
-    src.buffer = customTanpuraBuffer;
-    src.playbackRate.setValueAtTime(rate, now);
-
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.85, now + wallFadeSec);
-    g.gain.setValueAtTime(0.85, now + Math.max(wallFadeSec, wallSpanSec - wallFadeSec));
-    g.gain.linearRampToValueAtTime(0.0001, now + wallSpanSec);
-
-    src.connect(g);
-    g.connect(tanpuraGain);
-    src.start(now, trimIn, playSpan);
-
-    const entry = { src, gain: g };
-    activeSampleNodes.push(entry);
-    src.onended = () => {
-      activeSampleNodes = activeSampleNodes.filter(x => x !== entry);
-    };
-
-    const nextInMs = Math.max(400, (wallSpanSec - wallFadeSec) * 1000);
-    customSampleTimer = setTimeout(spawnGrain, nextInMs);
-  };
-  spawnGrain();
-}
-
 function startActiveTanpuraSource() {
-  if (!document.getElementById('chkTanpura').checked) return;
-  if (tanpuraSourceMode === 'audio_file' && customTanpuraBuffer) {
-    startCustomTanpuraLoop();
-  }
+  syncBackgroundTanpuraAudio(true);
 }
 
 function stopActiveTanpuraSource() {
-  stopCustomTanpuraLoop();
+  const el = document.getElementById('bgTanpuraAudio');
+  if (el && !el.paused) el.pause();
+  if (recTanpuraSourceNode) {
+    try { recTanpuraSourceNode.stop(); } catch (_) {}
+    recTanpuraSourceNode = null;
+  }
+  syncTanpuraMediaSession();
 }
 
 function onTanpuraSourceChange(val, applyPresetSliders = true) {
@@ -639,11 +1129,9 @@ function onTanpuraSourceChange(val, applyPresetSliders = true) {
   if (val === 'audio_file') {
     tanpuraSourceMode = 'audio_file';
     boxFile.classList.remove('hidden');
-    if (isPlaying) startCustomTanpuraLoop();
   } else {
     tanpuraSourceMode = MIRAJ_VOICING_CONFIGS[val] ? val : 'meditative';
     boxFile.classList.add('hidden');
-    stopCustomTanpuraLoop();
     const cfg = MIRAJ_VOICING_CONFIGS[tanpuraSourceMode];
     if (cfg && applyPresetSliders) {
       document.getElementById('rngJawari').value = String(cfg.jawari);
@@ -652,11 +1140,14 @@ function onTanpuraSourceChange(val, applyPresetSliders = true) {
       document.getElementById('lblTanpuraTempo').textContent = cfg.bpm + ' BPM';
       document.getElementById('chkJodi').checked = cfg.jodi;
       mirajBufferCache.clear();
+      mirajPcmCache.clear();
       updateTanpuraUI();
     }
   }
+  bgLoopSignature = '';
   localStorage.setItem('dmf_miraj_voicing', tanpuraSourceMode);
   refreshTanpuraStatusNote();
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
 }
 
 async function handleCustomTanpuraFileUpload(inputEl) {
@@ -665,7 +1156,10 @@ async function handleCustomTanpuraFileUpload(inputEl) {
   initAudio();
   try {
     const arr = await file.arrayBuffer();
-    customTanpuraBuffer = await ctx.decodeAudioData(arr.slice(0));
+    const OffCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const decoder = ctx || (OffCtx ? new OffCtx(1, 1, 44100) : null);
+    if (!decoder) throw new Error('No audio decoder');
+    customTanpuraBuffer = await decoder.decodeAudioData(arr.slice(0));
     customTanpuraTitle = file.name.replace(/\.[^.]+$/, '');
     customTanpuraBaseSaHz = parseFloat(document.getElementById('selCustomTanpuraBaseSa').value) || 130.81;
     await saveClipToDB({
@@ -677,8 +1171,9 @@ async function handleCustomTanpuraFileUpload(inputEl) {
       createdAt: Date.now()
     });
     inputEl.value = '';
+    bgLoopSignature = '';
     refreshTanpuraStatusNote();
-    if (isPlaying && tanpuraSourceMode === 'audio_file') startCustomTanpuraLoop();
+    if (isPlaying && tanpuraSourceMode === 'audio_file') syncBackgroundTanpuraAudio(true);
   } catch (e) {
     setTanpuraStatusText('Could not decode audio file — try .mp3, .wav, or .m4a.', true);
   }
@@ -686,6 +1181,7 @@ async function handleCustomTanpuraFileUpload(inputEl) {
 
 async function onCustomTanpuraBaseSaChange(val) {
   customTanpuraBaseSaHz = parseFloat(val) || 130.81;
+  bgLoopBaseSaHz = customTanpuraBaseSaHz;
   syncCustomTanpuraPlaybackRate();
   try {
     const clips = await getAllClipsFromDB();
@@ -737,36 +1233,23 @@ async function initTanpuraSourceOnBoot() {
   }
 }
 
+// Foreground-only visual string pluck animation synced directly to native <audio>.currentTime
 function scheduleTanpura() {
-  if (!isPlaying || !ctx) return;
-  if (tanpuraSourceMode === 'audio_file' && customTanpuraBuffer) return;
+  if (!isPlaying || document.visibilityState === 'hidden') return;
+  const el = document.getElementById('bgTanpuraAudio');
+  if (!el || el.paused || bgLoopDurationSec <= 0 || !bgLoopPluckEvents.length) return;
+  if (!document.getElementById('chkTanpura')?.checked) return;
 
-  const enabled = document.getElementById('chkTanpura').checked;
-  const jodiOn = document.getElementById('chkJodi').checked;
-  const bpm = parseFloat(document.getElementById('rngTanpuraTempo').value);
-  const beatSec = 60 / bpm;
-  const cycleLen = parseInt(document.getElementById('selPluckCycle').value, 10);
-
-  while (nextPluckL < ctx.currentTime + 0.12) {
-    if (enabled && idxL < 4) {
-      const humanJitter = (Math.random() - 0.5) * 0.022;
-      const tPluck = Math.max(ctx.currentTime + 0.005, nextPluckL + humanJitter);
-      pluckString(idxL, stringFreq(idxL, false), tPluck, jodiOn ? -0.32 : 0);
-      flashStringUI('L', idxL, (tPluck - ctx.currentTime) * 1000);
+  const cur = el.currentTime % bgLoopDurationSec;
+  const prev = bgLastUiCursorSec;
+  if (prev >= 0) {
+    for (let i = 0; i < bgLoopPluckEvents.length; i++) {
+      const ev = bgLoopPluckEvents[i];
+      const hit = cur >= prev ? (ev.timeSec > prev && ev.timeSec <= cur) : (ev.timeSec > prev || ev.timeSec <= cur);
+      if (hit) flashStringUI(ev.side, ev.strIdx, 0);
     }
-    idxL = (idxL + 1) % cycleLen;
-    nextPluckL += beatSec;
   }
-  while (nextPluckR < ctx.currentTime + 0.12) {
-    if (enabled && jodiOn && idxR < 4) {
-      const humanJitter = (Math.random() - 0.5) * 0.022;
-      const tPluck = Math.max(ctx.currentTime + 0.005, nextPluckR + humanJitter);
-      pluckString(idxR, stringFreq(idxR, true), tPluck, 0.32);
-      flashStringUI('R', idxR, (tPluck - ctx.currentTime) * 1000);
-    }
-    idxR = (idxR + 1) % cycleLen;
-    nextPluckR += beatSec * 1.022;
-  }
+  bgLastUiCursorSec = cur;
 }
 
 function playSingleStroke(type, time, vel = 1.0) {
@@ -898,6 +1381,10 @@ function schedulePakhawaj() {
   const bpm = getActiveBpm();
   const beatSec = 60 / bpm;
   const div = parseInt(document.getElementById('selLayakari').value, 10);
+
+  if (nextMatraTime < ctx.currentTime - 0.25) {
+    nextMatraTime = ctx.currentTime + 0.04;
+  }
 
   while (nextMatraTime < ctx.currentTime + 0.12) {
     const m = curMatra % taal.matras;
@@ -1759,18 +2246,33 @@ function setMasterPlayButtonUI(playing) {
 }
 
 function toggleMasterPlay() {
+  const bgEl = getBgTanpuraAudioEl();
+  const tanpuraChecked = document.getElementById('chkTanpura')?.checked !== false;
+
+  // Smart 1-tap resume if an external call or Bluetooth disconnect paused the OS player while transport was active
+  if (isPlaying && tanpuraChecked && (tanpuraWasInterrupted || bgEl.paused)) {
+    userStoppedTanpuraIntentionally = false;
+    tanpuraWasInterrupted = false;
+    healAudioPipeline(true);
+    refreshTanpuraStatusNote();
+    return;
+  }
+
   initAudio();
   isPlaying = !isPlaying;
   setMasterPlayButtonUI(isPlaying);
   requestConcertWakeLock(isPlaying);
   if (isPlaying) {
-    idxL = 0; idxR = 0;
-    nextPluckL = ctx.currentTime + 0.05;
-    nextPluckR = ctx.currentTime + 0.28;
-    if (!tanpuraTimer) tanpuraTimer = setInterval(scheduleTanpura, 40);
+    userStoppedTanpuraIntentionally = false;
+    tanpuraWasInterrupted = false;
+    bgLastUiCursorSec = -1;
+    if (!tanpuraTimer) tanpuraTimer = setInterval(scheduleTanpura, 45);
     startActiveTanpuraSource();
   } else {
+    userStoppedTanpuraIntentionally = true;
+    tanpuraWasInterrupted = false;
     stopActiveTanpuraSource();
+    refreshTanpuraStatusNote();
     if (isPakhawajOn) togglePakhawaj();
     if (isChhandSyncPlaying) toggleChhandSync();
     if (isGamakPulseOn) toggleGamakPulse();
@@ -1779,6 +2281,7 @@ function toggleMasterPlay() {
 
 function togglePakhawaj() {
   initAudio();
+  verifyOrRebuildAudioContext(true);
   if (!isPlaying) toggleMasterPlay();
   isPakhawajOn = !isPakhawajOn;
   if (isPakhawajOn && isChhandSyncPlaying) {
@@ -1789,7 +2292,7 @@ function togglePakhawaj() {
   const btn = document.getElementById('btnPakhawaj');
   btn.textContent = isPakhawajOn ? 'Stop Pakhawaj' : 'Start Pakhawaj';
   btn.className = isPakhawajOn ? 'btn btn-gold btn-sm' : 'btn btn-sm';
-  if (isPakhawajOn) {
+  if (isPakhawajOn && ctx) {
     curMatra = 0;
     nextMatraTime = ctx.currentTime + 0.05;
     if (!pakhawajTimer) pakhawajTimer = setInterval(schedulePakhawaj, 35);
@@ -1797,11 +2300,8 @@ function togglePakhawaj() {
 }
 
 function syncEngines() {
-  if (isPlaying && ctx) {
-    nextPluckL = ctx.currentTime + 0.05;
-    nextPluckR = ctx.currentTime + 0.25;
-    if (document.getElementById('chkTanpura').checked) startActiveTanpuraSource();
-    else stopActiveTanpuraSource();
+  if (isPlaying) {
+    syncBackgroundTanpuraAudio(true);
   }
 }
 function onSaChange() {
@@ -1811,8 +2311,8 @@ function onSaChange() {
   renderKharajLadder();
   updateGamakLabels();
   drawShrutiCanvas();
-  syncCustomTanpuraPlaybackRate();
   refreshTanpuraStatusNote();
+  scheduleBackgroundTanpuraRefresh(15);
 }
 function onFineChange() {
   const c = document.getElementById('rngFine').value;
@@ -1828,6 +2328,7 @@ function setTemperament(mode) {
   document.getElementById('btnJI').className = 'seg-btn' + (mode === 'JI' ? ' active' : '');
   document.getElementById('btnTET').className = 'seg-btn' + (mode === 'TET' ? ' active' : '');
   renderRagaTable(); renderSwarMandal(); renderKharajLadder(); syncActiveKharajToneFrequency(); drawShrutiCanvas();
+  scheduleBackgroundTanpuraRefresh(15);
 }
 function onRagaChange() {
   const r = RAGAS[document.getElementById('selRaga').value];
@@ -1840,6 +2341,8 @@ function updateTanpuraUI() {
   document.getElementById('tag-L-0').textContent = s1;
   document.getElementById('tag-R-0').textContent = s1R === 'same' ? s1 : (s1R === 'SaOct' ? 'Sȧ' : s1R);
   document.getElementById('lblStr1L').textContent = `${s1} · Sa · Sa · Sạ`;
+  refreshTanpuraStatusNote();
+  scheduleBackgroundTanpuraRefresh(20);
 }
 function onTaalChange() { curMatra = 0; renderMatraGrid(); }
 function onLayaChange() {
@@ -1866,12 +2369,22 @@ let micStream = null, analyser = null, micBuf = null, isMicOn = false;
 let isSimAalap = false, simOsc = null, simGain = null, simPhase = 0;
 const pitchHistory = new Array(140).fill(null);
 
+function releaseLiveMicForPlayback() {
+  if (!isMicOn) return;
+  isMicOn = false;
+  if (micStream) {
+    micStream.getTracks().forEach(t => t.stop());
+    micStream = null;
+  }
+  document.querySelectorAll('.mic-toggle-btn').forEach(b => b.textContent = 'Enable Live Mic');
+  enforcePlaybackAudioSession();
+  if (isPlaying) syncBackgroundTanpuraAudio(true);
+}
+
 async function toggleMic() {
   initAudio();
   if (isMicOn) {
-    isMicOn = false;
-    if (micStream) micStream.getTracks().forEach(t => t.stop());
-    document.querySelectorAll('.mic-toggle-btn').forEach(b => b.textContent = 'Enable Live Mic');
+    releaseLiveMicForPlayback();
     return;
   }
   try {
@@ -1891,6 +2404,7 @@ async function toggleMic() {
     if (isSimAalap) toggleSimAalap();
     document.querySelectorAll('.mic-toggle-btn').forEach(b => b.textContent = 'Stop Live Mic');
   } catch (e) {
+    enforcePlaybackAudioSession();
     document.getElementById('lblDetCents').textContent = 'Mic blocked — use Demo Aalap';
   }
 }
@@ -2067,16 +2581,86 @@ function toggleRecording() {
       dl.download = `dmf-dhrupad-riyaaz.${ext}`;
       document.getElementById('recordingBox').classList.remove('hidden');
     };
-    mediaRecorder.start();
     isRecording = true;
+    syncRecorderTanpuraMirror();
+    mediaRecorder.start();
     document.getElementById('recDot').classList.add('active');
     document.getElementById('recLabel').textContent = 'Stop Recording';
   } else {
     mediaRecorder.stop();
     isRecording = false;
+    syncRecorderTanpuraMirror();
     document.getElementById('recDot').classList.remove('active');
     document.getElementById('recLabel').textContent = 'Record Riyaaz';
   }
+}
+
+function healAudioPipeline(fromUserGesture = false) {
+  enforcePlaybackAudioSession();
+  if (isPlaying && !userStoppedTanpuraIntentionally) {
+    const bgEl = getBgTanpuraAudioEl();
+    const enabled = document.getElementById('chkTanpura')?.checked !== false;
+    if (enabled && (!bgLoopBlobUrl || bgEl.error)) {
+      bgLoopSignature = '';
+      syncBackgroundTanpuraAudio(true);
+    } else if (enabled && bgEl.paused) {
+      bgEl.play().then(() => {
+        if (tanpuraWasInterrupted) {
+          tanpuraWasInterrupted = false;
+          refreshTanpuraStatusNote();
+        }
+      }).catch(() => {});
+    }
+    requestConcertWakeLock(true);
+  }
+  verifyOrRebuildAudioContext(fromUserGesture);
+}
+
+function registerBackgroundAndBluetoothRecovery() {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      // Release live pitch-tracker mic when switching apps (unless recording) so iOS/Bluetooth keeps A2DP background playback alive
+      if (isMicOn && !isRecording) {
+        releaseLiveMicForPlayback();
+      }
+      if (isPlaying && !userStoppedTanpuraIntentionally) {
+        const bgEl = document.getElementById('bgTanpuraAudio');
+        if (bgEl && bgEl.paused && document.getElementById('chkTanpura')?.checked !== false) {
+          bgEl.play().catch(() => {});
+        }
+      }
+    } else {
+      healAudioPipeline(false);
+    }
+  });
+
+  window.addEventListener('pageshow', () => healAudioPipeline(false));
+  window.addEventListener('focus', () => healAudioPipeline(false));
+
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+    navigator.mediaDevices.addEventListener('devicechange', () => {
+      setTimeout(() => healAudioPipeline(false), 120);
+      setTimeout(() => healAudioPipeline(false), 650);
+    });
+  }
+
+  // Passive first-touch / keypress recovery if OS or Car Bluetooth disconnect required a user gesture to resume
+  const onPassiveGesture = () => {
+    const bgEl = document.getElementById('bgTanpuraAudio');
+    const bgNeedsResume =
+      isPlaying &&
+      !userStoppedTanpuraIntentionally &&
+      document.getElementById('chkTanpura')?.checked !== false &&
+      (tanpuraWasInterrupted || !bgEl || bgEl.paused);
+    const ctxNeedsResume =
+      ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted' || ctx.state === 'closed');
+    if (bgNeedsResume || ctxNeedsResume) {
+      healAudioPipeline(true);
+    }
+  };
+  ['pointerdown', 'touchstart', 'keydown'].forEach((evName) => {
+    window.addEventListener(evName, onPassiveGesture, { passive: true });
+  });
 }
 
 function renderRagaTable() {
@@ -2095,6 +2679,8 @@ function switchTab(id) {
 
 // Boot Studio
 window.addEventListener('DOMContentLoaded', () => {
+  getBgTanpuraAudioEl();
+  registerBackgroundAndBluetoothRecovery();
   onRagaChange();
   onFineChange();
   renderMatraGrid();

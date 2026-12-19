@@ -523,7 +523,7 @@
             </div>
             <div>
               <label for="selPluckCycle" class="field-label"><span>Pluck Cycle</span></label>
-              <select id="selPluckCycle" class="select-input">
+              <select id="selPluckCycle" class="select-input" onchange="onTanpuraParamChange()">
                 <option value="5" selected>5-Beat Manual Dhrupad</option>
                 <option value="4">4-Beat Continuous</option>
                 <option value="6">6-Beat Deep Vilambit</option>
@@ -537,7 +537,7 @@
                 <span>Manual Pluck Speed</span>
                 <span id="lblTanpuraTempo" class="mono">46 BPM</span>
               </label>
-              <input id="rngTanpuraTempo" type="range" min="32" max="88" value="46" oninput="document.getElementById('lblTanpuraTempo').textContent=this.value+' BPM'" />
+              <input id="rngTanpuraTempo" type="range" min="32" max="88" value="46" oninput="onTanpuraTempoInput(this.value)" />
             </div>
             <div>
               <label for="rngJawari" class="field-label">
@@ -677,6 +677,7 @@
     </div>
   </div>
 
+  <audio id="bgTanpuraAudio" playsinline webkit-playsinline loop preload="auto" style="display:none;"></audio>
   <script src="./app.js"></script>
 </body>
 </html>

@@ -11,6 +11,8 @@ import { DEFAULT_ENGINE_STATE, DhrupadAudioEngine, MIRAJ_VOICING_PRESETS } from 
 import {
   MIRAJ_RENDER_SAMPLE_RATE,
   buildMirajRoomImpulseChannels,
+  encodeStereoInt16WAV,
+  renderCircularMirajLoop,
   synthesizeMirajStringPCM,
 } from '../src/core/mirajTanpura.ts';
 import {
@@ -120,5 +122,41 @@ expectTrue(MIRAJ_VOICING_PRESETS.length === 3 && DEFAULT_ENGINE_STATE.mirajVoici
 const testEngine = new DhrupadAudioEngine();
 testEngine.toggleKharajTone('ma-1', 'M1', -1);
 expectTrue(testEngine.getState().isPlaying === false, 'Toggling Kharaj Ma must not turn on Tanpura');
+testEngine.healAudioSession();
+expectTrue(testEngine.getState().isPlaying === false, 'healAudioSession while stopped must not turn on Tanpura');
 
-console.log('PASS: Verified All-Scale Physical Miraj Manual Tanpura, standalone Kharaj tone toggle, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');
+// 7. Circular Miraj Loop & Stereo WAV Encoder (Background App-Switch & Car Bluetooth Playback)
+const tLoop0 = Date.now();
+const loopRes = renderCircularMirajLoop({
+  stringFreqsL: [103.83, 138.59, 138.59, 69.30],
+  stringFreqsR: [103.83, 138.59, 138.59, 69.30],
+  cycleLen: 5,
+  bpm: 46,
+  jawari: 0.62,
+  voicing: 'meditative',
+  jodiEnabled: true,
+});
+const wavBytes = encodeStereoInt16WAV(loopRes.left, loopRes.right, loopRes.sampleRate, 0.88);
+const tLoopElapsed = Date.now() - tLoop0;
+console.log(`Rendered & WAV-encoded ${loopRes.loopDurationSec.toFixed(1)}s circular Jodi Miraj loop (${(wavBytes.byteLength / 1024).toFixed(0)} KB) in ${tLoopElapsed} ms`);
+
+expectTrue(loopRes.left.length > 240000 && loopRes.pluckEvents.length === 32, 'Circular Jodi loop geometry check');
+// Verify seamless circular wrap (no click/step discontinuity between last sample N-1 and sample 0)
+const nLoop = loopRes.left.length;
+const seamDeltaL = Math.abs(loopRes.left[0] - loopRes.left[nLoop - 1]);
+const seamDeltaR = Math.abs(loopRes.right[0] - loopRes.right[nLoop - 1]);
+expectTrue(seamDeltaL < 0.05 && seamDeltaR < 0.05, `Circular loop seam jump too large: L=${seamDeltaL}, R=${seamDeltaR}`);
+
+// Verify RIFF WAVE stereo 16-bit PCM header
+const wavView = new DataView(wavBytes.buffer);
+expectTrue(
+  wavBytes[0] === 82 && wavBytes[1] === 73 && wavBytes[2] === 70 && wavBytes[3] === 70 && // 'RIFF'
+  wavBytes[8] === 87 && wavBytes[9] === 65 && wavBytes[10] === 86 && wavBytes[11] === 69 && // 'WAVE'
+  wavView.getUint16(22, true) === 2 &&
+  wavView.getUint32(24, true) === MIRAJ_RENDER_SAMPLE_RATE &&
+  wavView.getUint16(34, true) === 16 &&
+  wavBytes.byteLength === 44 + nLoop * 4,
+  'Stereo 16-bit RIFF WAV header check'
+);
+
+console.log('PASS: Verified Circular Background/Bluetooth Miraj WAV Loop, All-Scale Tanpura, standalone Kharaj tone toggle, Kharaj Lower Sa, Gamak 0.2–40 BPM, and 11 Chhands!');
